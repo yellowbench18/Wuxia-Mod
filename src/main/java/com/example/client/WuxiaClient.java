@@ -1,20 +1,52 @@
 package com.example.client;
+
 import com.example.cultivation.CultivationRealm;
 import com.example.network.*;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import java.util.Collections;
+import java.util.List;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.render.Camera;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.WorldRenderer;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
 import org.lwjgl.glfw.GLFW;
 
 public class WuxiaClient implements ClientModInitializer {
     public static int clientRealmOrdinal = 0, clientProgress = 0, clientRequiredProgress = 100;
     public static float clientQi = 100f, clientMaxQi = 100f;
-    private static KeyBinding breakthroughKey, palmStrikeKey, infoKey;
+
+    // Divine Sense state
+    private static List<DivineSenseResultPayload.Entry> senseEntries = Collections.emptyList();
+    private static int senseTicksRemaining = 0;
+    private static boolean senseFullbright = false;
+    private static int currentFilterMode = CultivationActionPayload.FILTER_ALL_ORES;
+    private static String currentFilterQuery = "";
+
+    private static KeyBinding breakthroughKey, palmStrikeKey, infoKey, divineSenseKey, senseFilterKey;
+    private static boolean wasJumpPressed = false;
+
+    public static boolean isDivineSenseFullbright() {
+        return senseTicksRemaining > 0 && senseFullbright;
+    }
 
     @Override
     public void onInitializeClient() {
@@ -24,7 +56,12 @@ public class WuxiaClient implements ClientModInitializer {
                 "key.wuxia.palm_strike", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "category.wuxia.cultivation"));
         infoKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.wuxia.info", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "category.wuxia.cultivation"));
+        divineSenseKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.wuxia.divine_sense", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_X, "category.wuxia.cultivation"));
+        senseFilterKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.wuxia.sense_filter", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, "category.wuxia.cultivation"));
 
+        // S2C: Sync realm & Qi
         ClientPlayNetworking.registerGlobalReceiver(CultivationSyncPayload.ID, (p, ctx) -> ctx.client().execute(() -> {
             clientRealmOrdinal = p.realmOrdinal();
             clientQi = p.qi();
@@ -33,8 +70,41 @@ public class WuxiaClient implements ClientModInitializer {
             clientRequiredProgress = Math.max(1, p.requiredProgress());
         }));
 
+        // S2C: Receive Divine Sense scan matches & fullbright duration
+        ClientPlayNetworking.registerGlobalReceiver(DivineSenseResultPayload.ID, (p, ctx) -> ctx.client().execute(() -> {
+            senseEntries = p.entries();
+            senseTicksRemaining = p.durationTicks();
+            senseFullbright = p.fullbright();
+        }));
+
+        // Client command: /sense <item_or_block_name>
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+                dispatcher.register(ClientCommandManager.literal("sense")
+                        .then(ClientCommandManager.argument("query", StringArgumentType.greedyString())
+                                .executes(ctx -> {
+                                    currentFilterQuery = StringArgumentType.getString(ctx, "query").trim();
+                                    currentFilterMode = CultivationActionPayload.FILTER_QUERY;
+                                    ctx.getSource().sendFeedback(Text.literal(
+                                            "Divine Sense filter set to Custom Query: \"" + currentFilterQuery + "\"")
+                                            .formatted(Formatting.LIGHT_PURPLE));
+                                    return 1;
+                                }))));
+
         ClientTickEvents.END_CLIENT_TICK.register(c -> {
-            if (c.player == null) return;
+            if (c.player == null) {
+                senseTicksRemaining = 0;
+                senseEntries = Collections.emptyList();
+                return;
+            }
+
+            if (senseTicksRemaining > 0) {
+                senseTicksRemaining--;
+                if (senseTicksRemaining == 0) {
+                    senseEntries = Collections.emptyList();
+                    senseFullbright = false;
+                }
+            }
+
             while (breakthroughKey.wasPressed()) {
                 ClientPlayNetworking.send(new CultivationActionPayload(CultivationActionPayload.ACTION_BREAKTHROUGH));
             }
@@ -44,8 +114,28 @@ public class WuxiaClient implements ClientModInitializer {
             while (infoKey.wasPressed()) {
                 ClientPlayNetworking.send(new CultivationActionPayload(CultivationActionPayload.ACTION_SHOW_INFO));
             }
+            while (senseFilterKey.wasPressed()) {
+                currentFilterMode = (currentFilterMode + 1) % 4;
+                c.player.sendMessage(Text.literal("Divine Sense Mode: " + getFilterLabel())
+                        .formatted(Formatting.GOLD), true);
+            }
+            while (divineSenseKey.wasPressed()) {
+                ClientPlayNetworking.send(new CultivationActionPayload(
+                        CultivationActionPayload.ACTION_DIVINE_SENSE, currentFilterMode, currentFilterQuery));
+            }
+
+            // Qinggong mid-air jump edge trigger
+            boolean jumpDown = c.options.jumpKey.isPressed();
+            if (jumpDown && !wasJumpPressed && !c.player.isOnGround() && !c.player.getAbilities().flying) {
+                ClientPlayNetworking.send(new CultivationActionPayload(CultivationActionPayload.ACTION_QINGGONG_JUMP));
+            }
+            wasJumpPressed = jumpDown;
         });
 
+        // World-space X-Ray wireframe outlines
+        WorldRenderEvents.LAST.register(WuxiaClient::renderDivineSenseOutlines);
+
+        // HUD Qi bar + active Divine Sense filter indicator
         HudRenderCallback.EVENT.register((dc, tc) -> {
             MinecraftClient c = MinecraftClient.getInstance();
             if (c.player == null || c.options.hudHidden) return;
@@ -58,6 +148,68 @@ public class WuxiaClient implements ClientModInitializer {
             String name = realms[Math.max(0, Math.min(realms.length - 1, clientRealmOrdinal))].title;
             int pct = Math.min(100, (clientProgress * 100) / clientRequiredProgress);
             dc.drawCenteredTextWithShadow(c.textRenderer, name + " | " + pct + "%", w / 2, y - 11, 0xE2E8F0);
+
+            if (senseTicksRemaining > 0) {
+                String senseHud = "Divine Sense [" + getFilterLabel() + "] " + (senseTicksRemaining / 20 + 1) + "s";
+                dc.drawCenteredTextWithShadow(c.textRenderer, senseHud, w / 2, y - 22, 0x33EBFF);
+            }
         });
+    }
+
+    private static String getFilterLabel() {
+        return switch (currentFilterMode) {
+            case CultivationActionPayload.FILTER_VALUABLES -> "Valuables";
+            case CultivationActionPayload.FILTER_CONTAINERS -> "Chests/Containers";
+            case CultivationActionPayload.FILTER_QUERY -> "Query: " + (currentFilterQuery.isEmpty() ? "<none>" : currentFilterQuery);
+            default -> "All Ores";
+        };
+    }
+
+    private static void renderDivineSenseOutlines(WorldRenderContext context) {
+        if (senseTicksRemaining <= 0 || senseEntries.isEmpty()) return;
+
+        MatrixStack matrices = context.matrixStack();
+        VertexConsumerProvider consumers = context.consumers();
+        Camera camera = context.camera();
+        if (matrices == null || consumers == null || camera == null) return;
+
+        Vec3d camPos = camera.getPos();
+
+        RenderSystem.disableDepthTest();
+        RenderSystem.disableCull();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+
+        VertexConsumer buffer = consumers.getBuffer(RenderLayer.getLines());
+
+        matrices.push();
+        matrices.translate(-camPos.x, -camPos.y, -camPos.z);
+
+        for (DivineSenseResultPayload.Entry entry : senseEntries) {
+            BlockPos pos = entry.pos();
+            int rgb = entry.colorRgb();
+            float r = ((rgb >> 16) & 0xFF) / 255f;
+            float g = ((rgb >> 8) & 0xFF) / 255f;
+            float b = (rgb & 0xFF) / 255f;
+
+            // Slight inset (0.01) avoids z-fighting on exposed block edges
+            WorldRenderer.drawBox(
+                    matrices, buffer,
+                    pos.getX() + 0.01, pos.getY() + 0.01, pos.getZ() + 0.01,
+                    pos.getX() + 0.99, pos.getY() + 0.99, pos.getZ() + 0.99,
+                    r, g, b, 0.95f
+            );
+        }
+
+        matrices.pop();
+
+        // Flush lines immediately while depth test is still disabled
+        if (consumers instanceof VertexConsumerProvider.Immediate immediate) {
+            immediate.draw(RenderLayer.getLines());
+        }
+
+        RenderSystem.enableDepthTest();
+        RenderSystem.enableCull();
+        RenderSystem.disableBlend();
     }
 }
