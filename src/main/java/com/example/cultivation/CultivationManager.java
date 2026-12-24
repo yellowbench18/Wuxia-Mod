@@ -77,6 +77,8 @@ public final class CultivationManager {
 
     public static void tickMeditation(ServerPlayerEntity p) {
         PlayerCultivationState s = get(p);
+        WuxiaConfig cfg = WuxiaConfig.get();
+
         if (s.palmCooldownTicks > 0) s.palmCooldownTicks--;
         if (s.senseCooldownTicks > 0) s.senseCooldownTicks--;
 
@@ -84,23 +86,59 @@ public final class CultivationManager {
             s.airJumpUsed = false;
         }
 
-        if (p.isSneaking() && p.isAlive()) {
-            float prevQi = s.qi;
-            int prevProg = s.progress;
+        float prevQi = s.qi;
+        int prevProg = s.progress;
+        boolean stateChanged = false;
 
+        // Automatic Qi regeneration without sneaking, scaled by realm
+        if (p.isAlive() && s.qi < s.realm.maxQi) {
+            float passiveRegen = (cfg.baseQiRegenPerSecond / 20f) * (1.0f + s.realm.ordinal() * 0.35f);
+            s.qi = Math.min(s.realm.maxQi, s.qi + passiveRegen);
+        }
+
+        // Creative-style flight: Qi-drained below Soul Transformation; unlimited at Soul Transformation+
+        if (!p.isCreative() && !p.isSpectator()) {
+            boolean unlimitedFlight = s.realm.hasUnlimitedFlight();
+            boolean canFlyNow = unlimitedFlight || (s.realm.canFly() && s.qi > 0.5f);
+
+            if (p.getAbilities().allowFlying != canFlyNow) {
+                p.getAbilities().allowFlying = canFlyNow;
+                if (!canFlyNow) {
+                    p.getAbilities().flying = false;
+                }
+                p.sendAbilitiesUpdate();
+            }
+
+            if (!unlimitedFlight && p.getAbilities().flying) {
+                s.qi = Math.max(0f, s.qi - cfg.flightQiCostPerTick);
+                if (s.qi <= 0f) {
+                    p.getAbilities().allowFlying = false;
+                    p.getAbilities().flying = false;
+                    p.sendAbilitiesUpdate();
+                    p.sendMessage(Text.literal("Qi exhausted! Flight ended.").formatted(Formatting.RED), true);
+                    stateChanged = true;
+                }
+            }
+        }
+
+        if (p.isSneaking() && p.isAlive()) {
             s.qi = Math.min(s.realm.maxQi, s.qi + 1.25f + s.realm.ordinal() * 0.6f);
             if (s.progress < s.realm.requiredProgress) {
                 s.progress = Math.min(s.realm.requiredProgress, s.progress + 2);
             }
 
             boolean justReachedPeak = (prevProg < s.realm.requiredProgress && s.progress >= s.realm.requiredProgress);
-            if (justReachedPeak || (p.age % 5 == 0 && (s.qi != prevQi || s.progress != prevProg))) {
-                markDirty(p);
-                sync(p);
-                if (justReachedPeak && s.realm.next() != s.realm) {
+            if (justReachedPeak) {
+                stateChanged = true;
+                if (s.realm.next() != s.realm) {
                     p.sendMessage(Text.literal("Cultivation peak reached! Press [V] to attempt Breakthrough.").formatted(Formatting.GOLD), true);
                 }
             }
+        }
+
+        if (stateChanged || (p.age % 5 == 0 && (s.qi != prevQi || s.progress != prevProg))) {
+            markDirty(p);
+            sync(p);
         }
     }
 
@@ -138,7 +176,8 @@ public final class CultivationManager {
 
     public static void attemptBreakthrough(ServerPlayerEntity p) {
         PlayerCultivationState s = get(p);
-        if (s.realm.next() == s.realm) {
+        CultivationRealm next = s.realm.next();
+        if (next == s.realm) {
             p.sendMessage(Text.literal("Already at peak realm.").formatted(Formatting.YELLOW), true);
             return;
         }
@@ -146,7 +185,18 @@ public final class CultivationManager {
             p.sendMessage(Text.literal("Incomplete: " + s.progress + "/" + s.realm.requiredProgress).formatted(Formatting.RED), true);
             return;
         }
-        s.realm = s.realm.next();
+
+        WuxiaConfig cfg = WuxiaConfig.get();
+        if (next.isAscension() && !cfg.bypassAscensionQuests && cfg.ascensionQuestsRequired > 0) {
+            if (s.ascensionQuestsCompleted < cfg.ascensionQuestsRequired) {
+                p.sendMessage(Text.literal(
+                        "Ascension side quests: " + s.ascensionQuestsCompleted + "/" + cfg.ascensionQuestsRequired)
+                        .formatted(Formatting.LIGHT_PURPLE), true);
+                return;
+            }
+        }
+
+        s.realm = next;
         s.progress = 0;
         s.qi = s.realm.maxQi;
         markDirty(p);

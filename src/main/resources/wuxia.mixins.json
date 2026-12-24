@@ -6,7 +6,8 @@
 		"ExampleMixin"
 	],
 	"client": [
-		"LightmapTextureManagerMixin"
+		"LightmapTextureManagerMixin",
+		"HeartTintMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

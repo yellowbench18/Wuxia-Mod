@@ -2,12 +2,17 @@ package com.example;
 
 import com.example.config.WuxiaConfig;
 import com.example.cultivation.CultivationManager;
+import com.example.cultivation.CultivationRealm;
+import com.example.cultivation.PlayerCultivationState;
 import com.example.network.*;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.*;
+import net.minecraft.entity.Entity;
 import net.minecraft.server.command.CommandManager;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
@@ -32,6 +37,29 @@ public class WuxiaCultivation implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(srv ->
                 srv.getPlayerManager().getPlayerList().forEach(CultivationManager::tickMeditation));
 
+        // Ascension immortality: only another Ascension-realm player can damage an Ascension player
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (!(entity instanceof ServerPlayerEntity victim)) {
+                return true;
+            }
+            PlayerCultivationState victimState = CultivationManager.get(victim);
+            if (!victimState.realm.isAscension()) {
+                return true;
+            }
+
+            Entity attacker = source.getAttacker();
+            if (attacker instanceof ServerPlayerEntity attackerPlayer) {
+                PlayerCultivationState attackerState = CultivationManager.get(attackerPlayer);
+                if (attackerState.realm.isAscension()) {
+                    return true;
+                }
+            }
+
+            victim.sendMessage(Text.literal("Heavenly Dao protects you; only Ascension cultivators can wound you.")
+                    .formatted(Formatting.GOLD), true);
+            return false;
+        });
+
         ServerPlayNetworking.registerGlobalReceiver(CultivationActionPayload.ID, (payload, ctx) -> ctx.server().execute(() -> {
             if (payload.actionId() == CultivationActionPayload.ACTION_BREAKTHROUGH) {
                 CultivationManager.attemptBreakthrough(ctx.player());
@@ -47,17 +75,37 @@ public class WuxiaCultivation implements ModInitializer {
         }));
 
         ServerPlayNetworking.registerGlobalReceiver(WuxiaConfigPayload.ID, (payload, ctx) -> ctx.server().execute(() -> {
-            if (!ctx.player().hasPermissionLevel(2)) {
-                ctx.player().sendMessage(
-                        Text.literal("Operator permission required to edit server cooldowns.").formatted(Formatting.RED), true);
+            ServerPlayerEntity player = ctx.player();
+            if (!player.hasPermissionLevel(2)) {
+                player.sendMessage(
+                        Text.literal("Operator permission required to edit server config or grant Ascension.")
+                                .formatted(Formatting.RED), true);
                 return;
             }
+
             WuxiaConfig cfg = WuxiaConfig.get();
             cfg.palmCooldownTicks = payload.palmCooldownTicks();
             cfg.senseCooldownTicks = payload.senseCooldownTicks();
             cfg.senseDurationTicks = payload.senseDurationTicks();
+            cfg.baseQiRegenPerSecond = payload.baseQiRegenPerSecond();
+            cfg.flightQiCostPerTick = payload.flightQiCostPerTick();
+            cfg.ascensionQuestsRequired = payload.ascensionQuestsRequired();
+            cfg.bypassAscensionQuests = payload.bypassAscensionQuests();
             cfg.save();
-            ctx.player().sendMessage(Text.literal("Wuxia cooldowns updated.").formatted(Formatting.GREEN), true);
+
+            if (payload.grantAscensionNow()) {
+                PlayerCultivationState state = CultivationManager.get(player);
+                state.realm = CultivationRealm.ASCENSION;
+                state.progress = 0;
+                state.qi = state.realm.maxQi;
+                state.ascensionQuestsCompleted = Math.max(state.ascensionQuestsCompleted, cfg.ascensionQuestsRequired);
+
+                CultivationManager.applyRealmAttributes(player, state.realm);
+                CultivationManager.sync(player);
+                player.sendMessage(Text.literal("Ascension realm granted.").formatted(Formatting.GOLD), true);
+            } else {
+                player.sendMessage(Text.literal("Wuxia config updated.").formatted(Formatting.GREEN), true);
+            }
         }));
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
