@@ -1,6 +1,7 @@
 package com.example.cultivation;
 
 import com.example.WuxiaCultivation;
+import com.example.config.WuxiaConfig;
 import com.example.network.CultivationActionPayload;
 import com.example.network.CultivationSyncPayload;
 import com.example.network.DivineSenseResultPayload;
@@ -166,7 +167,7 @@ public final class CultivationManager {
             return;
         }
         s.qi -= cost;
-        s.palmCooldownTicks = 20;
+        s.palmCooldownTicks = WuxiaConfig.get().palmCooldownTicks;
         markDirty(p);
         sync(p);
 
@@ -199,8 +200,9 @@ public final class CultivationManager {
             return;
         }
 
+        int duration = WuxiaConfig.get().senseDurationTicks;
         s.qi -= cost;
-        s.senseCooldownTicks = 200; // Set to 20 while testing
+        s.senseCooldownTicks = WuxiaConfig.get().senseCooldownTicks;
         double radius = s.realm.ordinal() >= CultivationRealm.NASCENT_SOUL.ordinal() ? 36.0 : 24.0;
         int r = (int) Math.ceil(radius);
         String query = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
@@ -211,7 +213,7 @@ public final class CultivationManager {
         List<LivingEntity> entities = world.getEntitiesByClass(
                 LivingEntity.class, box, e -> e != player && e.isAlive());
         for (LivingEntity e : entities) {
-            e.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 120, 0, true, false));
+            e.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, duration, 0, true, false));
         }
 
         List<DivineSenseResultPayload.Entry> matches = new ArrayList<>();
@@ -242,7 +244,7 @@ public final class CultivationManager {
             matches = new ArrayList<>(matches.subList(0, 256));
         }
 
-        ServerPlayNetworking.send(player, new DivineSenseResultPayload(120, true, matches));
+        ServerPlayNetworking.send(player, new DivineSenseResultPayload(duration, true, matches));
 
         player.sendMessage(Text.literal(
                 "Divine Sense: " + entities.size() + " entities, " + matches.size() + " targets detected."), true);
