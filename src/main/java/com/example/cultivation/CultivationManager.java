@@ -1,14 +1,38 @@
 package com.example.cultivation;
+
 import com.example.WuxiaCultivation;
+import com.example.network.CultivationActionPayload;
 import com.example.network.CultivationSyncPayload;
+import com.example.network.DivineSenseResultPayload;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.entity.attribute.*;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.attribute.EntityAttribute;
+import net.minecraft.entity.attribute.EntityAttributeInstance;
+import net.minecraft.entity.attribute.EntityAttributeModifier;
+import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.inventory.Inventory;
+import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
 import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.sound.*;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
 
 public final class CultivationManager {
     private static final Identifier H_ID = Identifier.of(WuxiaCultivation.MOD_ID, "realm_health");
@@ -53,6 +77,11 @@ public final class CultivationManager {
     public static void tickMeditation(ServerPlayerEntity p) {
         PlayerCultivationState s = get(p);
         if (s.palmCooldownTicks > 0) s.palmCooldownTicks--;
+        if (s.senseCooldownTicks > 0) s.senseCooldownTicks--;
+
+        if (p.isOnGround() || p.getAbilities().flying) {
+            s.airJumpUsed = false;
+        }
 
         if (p.isSneaking() && p.isAlive()) {
             float prevQi = s.qi;
@@ -72,6 +101,38 @@ public final class CultivationManager {
                 }
             }
         }
+    }
+
+    public static void attemptQinggongJump(ServerPlayerEntity player) {
+        PlayerCultivationState s = get(player);
+        if (player.isOnGround() || player.getAbilities().flying) {
+            s.airJumpUsed = false;
+            return;
+        }
+        if (s.realm.ordinal() < CultivationRealm.QI_CONDENSATION.ordinal()) {
+            return;
+        }
+        if (s.airJumpUsed) {
+            return;
+        }
+        float cost = 15f;
+        if (s.qi < cost) {
+            player.sendMessage(Text.literal("Not enough Qi for Qinggong jump.").formatted(Formatting.RED), true);
+            return;
+        }
+
+        s.qi -= cost;
+        s.airJumpUsed = true;
+        player.fallDistance = 0f;
+
+        Vec3d vel = player.getVelocity();
+        player.setVelocity(vel.x, 0.72, vel.z);
+        player.velocityModified = true;
+
+        player.getWorld().playSound(
+                null, player.getBlockPos(), SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 0.7f, 1.4f);
+        markDirty(player);
+        sync(player);
     }
 
     public static void attemptBreakthrough(ServerPlayerEntity p) {
@@ -120,6 +181,136 @@ public final class CultivationManager {
         }
         p.getWorld().playSound(null, p.getBlockPos(), SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, SoundCategory.PLAYERS, 1.0f, 0.8f);
         p.sendMessage(Text.literal("Qi Palm Strike! (" + (int) dmg + " dmg)").formatted(Formatting.AQUA), true);
+    }
+
+    public static void divineSense(ServerPlayerEntity player, int filterMode, String rawQuery) {
+        PlayerCultivationState s = get(player);
+        if (!s.realm.hasDivineSense()) {
+            player.sendMessage(Text.literal("Divine Sense requires Core Formation."), true);
+            return;
+        }
+        if (s.senseCooldownTicks > 0) {
+            player.sendMessage(Text.literal("Divine Sense is on cooldown."), true);
+            return;
+        }
+        float cost = 40f;
+        if (s.qi < cost) {
+            player.sendMessage(Text.literal("Not enough Qi for Divine Sense."), true);
+            return;
+        }
+
+        s.qi -= cost;
+        s.senseCooldownTicks = 200; // Set to 20 while testing
+        double radius = s.realm.ordinal() >= CultivationRealm.NASCENT_SOUL.ordinal() ? 36.0 : 24.0;
+        int r = (int) Math.ceil(radius);
+        String query = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
+
+        ServerWorld world = player.getServerWorld();
+
+        Box box = player.getBoundingBox().expand(radius);
+        List<LivingEntity> entities = world.getEntitiesByClass(
+                LivingEntity.class, box, e -> e != player && e.isAlive());
+        for (LivingEntity e : entities) {
+            e.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 120, 0, true, false));
+        }
+
+        List<DivineSenseResultPayload.Entry> matches = new ArrayList<>();
+        BlockPos origin = player.getBlockPos();
+        BlockPos.Mutable pos = new BlockPos.Mutable();
+
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dy = -r; dy <= r; dy++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    pos.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
+                    if (!world.isChunkLoaded(pos)) {
+                        continue;
+                    }
+                    BlockState state = world.getBlockState(pos);
+                    if (state.isAir()) {
+                        continue;
+                    }
+                    DivineSenseResultPayload.Entry hit = evaluateBlock(world, pos, state, filterMode, query);
+                    if (hit != null) {
+                        matches.add(hit);
+                    }
+                }
+            }
+        }
+
+        matches.sort(Comparator.comparingDouble(e -> e.pos().getSquaredDistance(origin)));
+        if (matches.size() > 256) {
+            matches = new ArrayList<>(matches.subList(0, 256));
+        }
+
+        ServerPlayNetworking.send(player, new DivineSenseResultPayload(120, true, matches));
+
+        player.sendMessage(Text.literal(
+                "Divine Sense: " + entities.size() + " entities, " + matches.size() + " targets detected."), true);
+        markDirty(player);
+        sync(player);
+    }
+
+    private static DivineSenseResultPayload.Entry evaluateBlock(
+            ServerWorld world, BlockPos pos, BlockState state, int filterMode, String query) {
+
+        if (filterMode == CultivationActionPayload.FILTER_CONTAINERS) {
+            BlockEntity be = world.getBlockEntity(pos);
+            if (be instanceof Inventory inv) {
+                int nonEmpty = 0;
+                for (int i = 0; i < inv.size(); i++) {
+                    if (!inv.getStack(i).isEmpty()) nonEmpty++;
+                }
+                String name = state.getBlock().getName().getString() + " (" + nonEmpty + " stacks)";
+                return new DivineSenseResultPayload.Entry(pos.toImmutable(), 0xFFA500, name);
+            }
+            return null;
+        }
+
+        if (filterMode == CultivationActionPayload.FILTER_QUERY) {
+            if (query.isEmpty()) return null;
+
+            Identifier blockId = Registries.BLOCK.getId(state.getBlock());
+            if (blockId.toString().contains(query)) {
+                return new DivineSenseResultPayload.Entry(
+                        pos.toImmutable(), 0x00FFAA, state.getBlock().getName().getString());
+            }
+
+            BlockEntity be = world.getBlockEntity(pos);
+            if (be instanceof Inventory inv) {
+                for (int i = 0; i < inv.size(); i++) {
+                    ItemStack stack = inv.getStack(i);
+                    if (!stack.isEmpty()) {
+                        Identifier itemId = Registries.ITEM.getId(stack.getItem());
+                        if (itemId.toString().contains(query)) {
+                            return new DivineSenseResultPayload.Entry(
+                                    pos.toImmutable(), 0xFF55FF, "Container: " + stack.getName().getString());
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        int color = getOreColor(state, filterMode == CultivationActionPayload.FILTER_VALUABLES);
+        if (color != 0) {
+            return new DivineSenseResultPayload.Entry(
+                    pos.toImmutable(), color, state.getBlock().getName().getString());
+        }
+        return null;
+    }
+
+    private static int getOreColor(BlockState state, boolean valuablesOnly) {
+        if (state.isIn(BlockTags.DIAMOND_ORES)) return 0x33EBFF;
+        if (state.isIn(BlockTags.EMERALD_ORES)) return 0x17DD62;
+        if (state.isIn(BlockTags.GOLD_ORES)) return 0xFFD700;
+        if (valuablesOnly) return 0;
+
+        if (state.isIn(BlockTags.IRON_ORES)) return 0xD8AF93;
+        if (state.isIn(BlockTags.REDSTONE_ORES)) return 0xFF3333;
+        if (state.isIn(BlockTags.LAPIS_ORES)) return 0x26619C;
+        if (state.isIn(BlockTags.COPPER_ORES)) return 0xE77C56;
+        if (state.isIn(BlockTags.COAL_ORES)) return 0x555555;
+        return 0;
     }
 
     public static void applyRealmAttributes(ServerPlayerEntity p, CultivationRealm r) {

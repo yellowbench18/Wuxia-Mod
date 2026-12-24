@@ -1,4 +1,5 @@
 package com.example;
+
 import com.example.cultivation.CultivationManager;
 import com.example.network.*;
 import net.fabricmc.api.ModInitializer;
@@ -14,6 +15,7 @@ public class WuxiaCultivation implements ModInitializer {
     public void onInitialize() {
         PayloadTypeRegistry.playS2C().register(CultivationSyncPayload.ID, CultivationSyncPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(CultivationActionPayload.ID, CultivationActionPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(DivineSenseResultPayload.ID, DivineSenseResultPayload.CODEC);
 
         ServerPlayConnectionEvents.JOIN.register((h, s, srv) -> {
             CultivationManager.applyRealmAttributes(h.player, CultivationManager.get(h.player).realm);
@@ -31,6 +33,10 @@ public class WuxiaCultivation implements ModInitializer {
                 CultivationManager.performQiPalmStrike(ctx.player());
             } else if (payload.actionId() == CultivationActionPayload.ACTION_SHOW_INFO) {
                 CultivationManager.sendRealmInfo(ctx.player(), false);
+            } else if (payload.actionId() == CultivationActionPayload.ACTION_DIVINE_SENSE) {
+                CultivationManager.divineSense(ctx.player(), payload.filterMode(), payload.filterQuery());
+            } else if (payload.actionId() == CultivationActionPayload.ACTION_QINGGONG_JUMP) {
+                CultivationManager.attemptQinggongJump(ctx.player());
             }
         }));
 
