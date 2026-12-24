@@ -41,7 +41,7 @@ public class WuxiaClient implements ClientModInitializer {
     private static int currentFilterMode = CultivationActionPayload.FILTER_ALL_ORES;
     private static String currentFilterQuery = "";
 
-    private static KeyBinding breakthroughKey, palmStrikeKey, infoKey, divineSenseKey, senseFilterKey;
+    private static KeyBinding breakthroughKey, palmStrikeKey, infoKey, divineSenseKey, senseFilterKey, configKey;
     private static boolean wasJumpPressed = false;
 
     public static boolean isDivineSenseFullbright() {
@@ -60,6 +60,8 @@ public class WuxiaClient implements ClientModInitializer {
                 "key.wuxia.divine_sense", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_X, "category.wuxia.cultivation"));
         senseFilterKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.wuxia.sense_filter", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, "category.wuxia.cultivation"));
+        configKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.wuxia.config", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "category.wuxia.cultivation"));
 
         // S2C: Sync realm & Qi
         ClientPlayNetworking.registerGlobalReceiver(CultivationSyncPayload.ID, (p, ctx) -> ctx.client().execute(() -> {
@@ -122,6 +124,9 @@ public class WuxiaClient implements ClientModInitializer {
             while (divineSenseKey.wasPressed()) {
                 ClientPlayNetworking.send(new CultivationActionPayload(
                         CultivationActionPayload.ACTION_DIVINE_SENSE, currentFilterMode, currentFilterQuery));
+            }
+            while (configKey.wasPressed()) {
+                c.setScreen(new WuxiaConfigScreen(c.currentScreen));
             }
 
             // Qinggong mid-air jump edge trigger
