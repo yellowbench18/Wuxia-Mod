@@ -18,14 +18,14 @@ public final class WuxiaClientKeybinds {
         castTechniqueKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.wuxia.cast_technique",
                 InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_R,
+                GLFW.GLFW_KEY_Z,
                 "category.wuxia.cultivation"
         ));
 
         cycleElementKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.wuxia.cycle_element",
                 InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_G,
+                GLFW.GLFW_KEY_H,
                 "category.wuxia.cultivation"
         ));
 

@@ -1,5 +1,6 @@
 package com.example.client;
 
+import com.example.cultivation.BareHandMining;
 import com.example.cultivation.CultivationRealm;
 import com.example.network.*;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -62,10 +63,12 @@ public class WuxiaClient implements ClientModInitializer {
                 "key.wuxia.sense_filter", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, "category.wuxia.cultivation"));
         configKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.wuxia.config", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "category.wuxia.cultivation"));
+        WuxiaClientKeybinds.init();
 
         // S2C: Sync realm & Qi
         ClientPlayNetworking.registerGlobalReceiver(CultivationSyncPayload.ID, (p, ctx) -> ctx.client().execute(() -> {
             clientRealmOrdinal = p.realmOrdinal();
+            BareHandMining.ClientRealmCache.setRealmOrdinal(p.realmOrdinal());
             clientQi = p.qi();
             clientMaxQi = Math.max(1f, p.maxQi());
             clientProgress = p.progress();
