@@ -1,17 +1,21 @@
 package com.example;
 
+import com.example.command.WuxiaCommand;
 import com.example.config.WuxiaConfig;
 import com.example.cultivation.CultivationManager;
 import com.example.cultivation.CultivationRealm;
 import com.example.cultivation.PlayerCultivationState;
+import com.example.cultivation.RootBiomeBlessings;
 import com.example.network.*;
+import com.example.technique.TechniqueElement;
+import com.example.technique.TechniqueManager;
+import com.example.technique.TechniqueState;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.*;
 import net.minecraft.entity.Entity;
-import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
@@ -29,13 +33,23 @@ public class WuxiaCultivation implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(WuxiaConfigPayload.ID, WuxiaConfigPayload.CODEC);
 
         ServerPlayConnectionEvents.JOIN.register((h, s, srv) -> {
-            CultivationManager.applyRealmAttributes(h.player, CultivationManager.get(h.player).realm);
+            PlayerCultivationState state = CultivationManager.get(h.player);
+            state.rollInnateConstitutionIfNeeded(h.player.getRandom());
+
+            CultivationManager.applyRealmAttributes(h.player, state.realm);
             CultivationManager.sync(h.player);
             CultivationManager.sendRealmInfo(h.player, false);
         });
 
-        ServerTickEvents.END_SERVER_TICK.register(srv ->
-                srv.getPlayerManager().getPlayerList().forEach(CultivationManager::tickMeditation));
+        ServerTickEvents.END_SERVER_TICK.register(srv -> {
+            boolean runSecondTick = (srv.getTicks() % 20) == 0;
+            for (ServerPlayerEntity player : srv.getPlayerManager().getPlayerList()) {
+                if (runSecondTick) {
+                    RootBiomeBlessings.tickSecond(player, CultivationManager.get(player));
+                }
+                CultivationManager.tickMeditation(player);
+            }
+        });
 
         // Ascension immortality: only another Ascension-realm player can damage an Ascension player
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
@@ -61,16 +75,29 @@ public class WuxiaCultivation implements ModInitializer {
         });
 
         ServerPlayNetworking.registerGlobalReceiver(CultivationActionPayload.ID, (payload, ctx) -> ctx.server().execute(() -> {
+            ServerPlayerEntity player = ctx.player();
             if (payload.actionId() == CultivationActionPayload.ACTION_BREAKTHROUGH) {
-                CultivationManager.attemptBreakthrough(ctx.player());
+                CultivationManager.attemptBreakthrough(player);
             } else if (payload.actionId() == CultivationActionPayload.ACTION_PALM_STRIKE) {
-                CultivationManager.performQiPalmStrike(ctx.player());
+                CultivationManager.performQiPalmStrike(player);
             } else if (payload.actionId() == CultivationActionPayload.ACTION_SHOW_INFO) {
-                CultivationManager.sendRealmInfo(ctx.player(), false);
+                CultivationManager.sendRealmInfo(player, false);
             } else if (payload.actionId() == CultivationActionPayload.ACTION_DIVINE_SENSE) {
-                CultivationManager.divineSense(ctx.player(), payload.filterMode(), payload.filterQuery());
+                CultivationManager.divineSense(player, payload.filterMode(), payload.filterQuery());
             } else if (payload.actionId() == CultivationActionPayload.ACTION_QINGGONG_JUMP) {
-                CultivationManager.attemptQinggongJump(ctx.player());
+                CultivationManager.attemptQinggongJump(player);
+            } else if (payload.actionId() == CultivationActionPayload.ACTION_CYCLE_ELEMENT) {
+                TechniqueState tech = TechniqueManager.get(player);
+                TechniqueElement[] values = TechniqueElement.values();
+                tech.selectedElement = values[(tech.selectedElement.ordinal() + 1) % values.length];
+                CultivationManager.markDirty(player);
+                CultivationManager.sync(player);
+                player.sendMessage(Text.literal("Selected element: " + tech.selectedElement.title)
+                        .formatted(Formatting.AQUA), true);
+            } else if (payload.actionId() == CultivationActionPayload.ACTION_CAST_TECHNIQUE) {
+                TechniqueState tech = TechniqueManager.get(player);
+                boolean allowDestruction = payload.filterMode() != 1; // optional: set filterMode=1 for non-destructive cast
+                TechniqueManager.castElementalSpell(player, tech.selectedElement, allowDestruction);
             }
         }));
 
@@ -96,6 +123,7 @@ public class WuxiaCultivation implements ModInitializer {
             if (payload.grantAscensionNow()) {
                 PlayerCultivationState state = CultivationManager.get(player);
                 state.realm = CultivationRealm.ASCENSION;
+                state.setMinorStage(9);
                 state.progress = 0;
                 state.qi = state.realm.maxQi;
                 state.ascensionQuestsCompleted = Math.max(state.ascensionQuestsCompleted, cfg.ascensionQuestsRequired);
@@ -108,12 +136,6 @@ public class WuxiaCultivation implements ModInitializer {
             }
         }));
 
-        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
-                dispatcher.register(CommandManager.literal("wuxia").executes(ctx -> {
-                    var player = ctx.getSource().getPlayerOrThrow();
-                    CultivationManager.sendRealmInfo(player, false);
-                    return 1;
-                }))
-        );
+        CommandRegistrationCallback.EVENT.register(WuxiaCommand::register);
     }
 }

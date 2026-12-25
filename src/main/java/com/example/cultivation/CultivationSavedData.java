@@ -1,14 +1,14 @@
 package com.example.cultivation;
 
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.registry.RegistryWrapper;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.PersistentState;
 import net.minecraft.world.PersistentStateManager;
 import net.minecraft.world.World;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 public class CultivationSavedData extends PersistentState {
     public final Map<UUID, PlayerCultivationState> players = new ConcurrentHashMap<>();
@@ -31,9 +31,12 @@ public class CultivationSavedData extends PersistentState {
         NbtCompound playersNbt = new NbtCompound();
         players.forEach((uuid, st) -> {
             NbtCompound pTag = new NbtCompound();
+            // Keep legacy top-level keys for compatibility
             pTag.putInt("realm", st.realm.ordinal());
             pTag.putFloat("qi", st.qi);
             pTag.putInt("progress", st.progress);
+            // Persist full state (minorStage, breakthroughReady, root, purity, body, quests)
+            pTag.put("State", st.toNbt());
             playersNbt.put(uuid.toString(), pTag);
         });
         nbt.put("players", playersNbt);
@@ -49,12 +52,20 @@ public class CultivationSavedData extends PersistentState {
                 UUID uuid = UUID.fromString(key);
                 NbtCompound pTag = playersNbt.getCompound(key);
                 PlayerCultivationState st = new PlayerCultivationState();
-                int idx = Math.max(0, Math.min(realms.length - 1, pTag.getInt("realm")));
-                st.realm = realms[idx];
-                st.qi = Math.min(st.realm.maxQi, pTag.getFloat("qi"));
-                st.progress = pTag.getInt("progress");
+
+                if (pTag.contains("State")) {
+                    st.fromNbt(pTag.getCompound("State"));
+                } else {
+                    int idx = Math.max(0, Math.min(realms.length - 1, pTag.getInt("realm")));
+                    st.realm = realms[idx];
+                    st.qi = Math.min(st.realm.maxQi, pTag.getFloat("qi"));
+                    st.progress = pTag.getInt("progress");
+                }
+
+                st.qi = Math.max(0f, Math.min(st.realm.maxQi, st.qi));
                 data.players.put(uuid, st);
-            } catch (IllegalArgumentException ignored) {}
+            } catch (IllegalArgumentException ignored) {
+            }
         }
         return data;
     }

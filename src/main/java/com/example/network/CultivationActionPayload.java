@@ -17,6 +17,8 @@ public record CultivationActionPayload(
     public static final int ACTION_SHOW_INFO = 3;
     public static final int ACTION_DIVINE_SENSE = 4;
     public static final int ACTION_QINGGONG_JUMP = 5;
+    public static final int ACTION_CAST_TECHNIQUE = 6;
+    public static final int ACTION_CYCLE_ELEMENT = 7;
 
     public static final int FILTER_ALL_ORES = 0;
     public static final int FILTER_VALUABLES = 1;
