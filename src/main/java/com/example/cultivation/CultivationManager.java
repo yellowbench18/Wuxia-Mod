@@ -34,11 +34,17 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
+import com.example.technique.TechniqueManager;
+
 
 public final class CultivationManager {
     private static final Identifier H_ID = Identifier.of(WuxiaCultivation.MOD_ID, "realm_health");
     private static final Identifier A_ID = Identifier.of(WuxiaCultivation.MOD_ID, "realm_attack");
     private static final Identifier S_ID = Identifier.of(WuxiaCultivation.MOD_ID, "realm_speed");
+    private static final Identifier ARMOR_ID = Identifier.of(WuxiaCultivation.MOD_ID, "realm_armor");
+    private static final Identifier TOUGH_ID = Identifier.of(WuxiaCultivation.MOD_ID, "realm_toughness");
+    private static final Identifier KB_ID = Identifier.of(WuxiaCultivation.MOD_ID, "realm_knockback");
+
     private CultivationManager() {}
 
     private static CultivationSavedData data(ServerPlayerEntity p) {
@@ -62,17 +68,32 @@ public final class CultivationManager {
     public static void sendRealmInfo(ServerPlayerEntity p, boolean headerBreakthrough) {
         PlayerCultivationState s = get(p);
         CultivationRealm r = s.realm;
+        String stageLabel = r.title + " (Stage " + s.minorStage + "/" + MinorStageHelper.MAX_STAGE + ")";
+
         if (headerBreakthrough) {
-            p.sendMessage(Text.literal("=== Breakthrough! Entered " + r.title + " ===").formatted(Formatting.GOLD, Formatting.BOLD), false);
+            p.sendMessage(Text.literal("=== Breakthrough! Entered " + stageLabel + " ===")
+                    .formatted(Formatting.GOLD, Formatting.BOLD), false);
         } else {
-            p.sendMessage(Text.literal("=== Cultivation Status: " + r.title + " ===").formatted(Formatting.AQUA, Formatting.BOLD), false);
+            p.sendMessage(Text.literal("=== Cultivation Status: " + stageLabel + " ===")
+                    .formatted(Formatting.AQUA, Formatting.BOLD), false);
         }
+
+        String blessingTag = s.activeBiomeBlessing ? " [Biome Blessing Active]" : "";
+        p.sendMessage(Text.literal("• Constitution: ").formatted(Formatting.GRAY)
+                .append(Text.literal(s.spiritualRoot + " Root (" + s.rootPurity + "%)" + blessingTag + " | Body: " + s.innateBody)
+                        .formatted(Formatting.LIGHT_PURPLE)), false);
+
         p.sendMessage(Text.literal("• Perks: ").formatted(Formatting.GRAY)
                 .append(Text.literal(r.abilitySummary).formatted(Formatting.WHITE)), false);
+
+        float effectivePalmDmg = r.palmDamage() * s.innateBody.combatPowerMultiplier;
         p.sendMessage(Text.literal("• Qi Palm Strike [R]: ").formatted(Formatting.GRAY)
-                .append(Text.literal(String.format("%.1f Dmg | %.0f Qi Cost", r.palmDamage(), r.palmCost())).formatted(Formatting.YELLOW)), false);
+                .append(Text.literal(String.format("%.1f Dmg | %.0f Qi Cost", effectivePalmDmg, r.palmCost()))
+                        .formatted(Formatting.YELLOW)), false);
+
         p.sendMessage(Text.literal("• Controls: ").formatted(Formatting.GRAY)
-                .append(Text.literal("[Sneak] Meditate | [V] Breakthrough | [G] or /wuxia View Abilities").formatted(Formatting.GREEN)), false);
+                .append(Text.literal("[Sneak] Meditate | [V] Breakthrough | [G] or /wuxia View Abilities")
+                        .formatted(Formatting.GREEN)), false);
     }
 
     public static void tickMeditation(ServerPlayerEntity p) {
@@ -81,6 +102,8 @@ public final class CultivationManager {
 
         if (s.palmCooldownTicks > 0) s.palmCooldownTicks--;
         if (s.senseCooldownTicks > 0) s.senseCooldownTicks--;
+        TechniqueManager.tick(p);
+        tickRealmEffectResistance(p, s.realm);
 
         if (p.isOnGround() || p.getAbilities().flying) {
             s.airJumpUsed = false;
@@ -90,9 +113,12 @@ public final class CultivationManager {
         int prevProg = s.progress;
         boolean stateChanged = false;
 
-        // Automatic Qi regeneration without sneaking, scaled by realm
+        float regenMult = s.getEffectiveQiRegenMultiplier();
+
+        // Automatic Qi regeneration scaled by realm, minor stage, root, body, and biome blessing
         if (p.isAlive() && s.qi < s.realm.maxQi) {
-            float passiveRegen = (cfg.baseQiRegenPerSecond / 20f) * (1.0f + s.realm.ordinal() * 0.35f);
+            float stageScale = 1.0f + (s.realm.ordinal() * 0.35f) + ((s.minorStage - 1) * 0.04f);
+            float passiveRegen = (cfg.baseQiRegenPerSecond / 20f) * stageScale * regenMult;
             s.qi = Math.min(s.realm.maxQi, s.qi + passiveRegen);
         }
 
@@ -122,16 +148,26 @@ public final class CultivationManager {
         }
 
         if (p.isSneaking() && p.isAlive()) {
-            s.qi = Math.min(s.realm.maxQi, s.qi + 1.25f + s.realm.ordinal() * 0.6f);
+            float meditateQiGain = (1.25f + s.realm.ordinal() * 0.6f) * regenMult;
+            s.qi = Math.min(s.realm.maxQi, s.qi + meditateQiGain);
+
+            int progressGain = Math.max(2, Math.round(2 * regenMult));
             if (s.progress < s.realm.requiredProgress) {
-                s.progress = Math.min(s.realm.requiredProgress, s.progress + 2);
+                s.progress = Math.min(s.realm.requiredProgress, s.progress + progressGain);
             }
 
             boolean justReachedPeak = (prevProg < s.realm.requiredProgress && s.progress >= s.realm.requiredProgress);
             if (justReachedPeak) {
                 stateChanged = true;
-                if (s.realm.next() != s.realm) {
-                    p.sendMessage(Text.literal("Cultivation peak reached! Press [V] to attempt Breakthrough.").formatted(Formatting.GOLD), true);
+                if (s.minorStage < MinorStageHelper.MAX_STAGE) {
+                    p.sendMessage(Text.literal(
+                            "Stage " + s.minorStage + " peak reached! Press [V] to advance to Stage " + (s.minorStage + 1) + ".")
+                            .formatted(Formatting.AQUA), true);
+                } else if (s.realm.next() != s.realm) {
+                    s.breakthroughReady = true;
+                    p.sendMessage(Text.literal(
+                            "Stage 9 peak reached! Press [V] to attempt Major Breakthrough to " + s.realm.next().title + ".")
+                            .formatted(Formatting.GOLD), true);
                 }
             }
         }
@@ -177,15 +213,35 @@ public final class CultivationManager {
     public static void attemptBreakthrough(ServerPlayerEntity p) {
         PlayerCultivationState s = get(p);
         CultivationRealm next = s.realm.next();
-        if (next == s.realm) {
-            p.sendMessage(Text.literal("Already at peak realm.").formatted(Formatting.YELLOW), true);
+        boolean atMaxRealmAndStage = (next == s.realm && s.minorStage >= MinorStageHelper.MAX_STAGE);
+
+        if (atMaxRealmAndStage) {
+            p.sendMessage(Text.literal("Already at peak realm and stage.").formatted(Formatting.YELLOW), true);
             return;
         }
         if (s.progress < s.realm.requiredProgress) {
-            p.sendMessage(Text.literal("Incomplete: " + s.progress + "/" + s.realm.requiredProgress).formatted(Formatting.RED), true);
+            p.sendMessage(Text.literal("Incomplete Stage " + s.minorStage + ": " + s.progress + "/" + s.realm.requiredProgress)
+                    .formatted(Formatting.RED), true);
             return;
         }
 
+        // Advance minor stage 1 -> 9 before major realm breakthrough
+        if (s.minorStage < MinorStageHelper.MAX_STAGE) {
+            s.setMinorStage(s.minorStage + 1);
+            s.progress = 0;
+            s.qi = s.realm.maxQi;
+            if (s.minorStage == MinorStageHelper.MAX_STAGE && next != s.realm) {
+                s.breakthroughReady = false;
+            }
+            markDirty(p);
+            sync(p);
+            p.getWorld().playSound(null, p.getBlockPos(), SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, SoundCategory.PLAYERS, 0.9f, 1.2f);
+            p.sendMessage(Text.literal("Advanced to " + s.realm.title + " Stage " + s.minorStage + "/" + MinorStageHelper.MAX_STAGE + "!")
+                    .formatted(Formatting.AQUA), true);
+            return;
+        }
+
+        // Major Realm Breakthrough (from Stage 9)
         WuxiaConfig cfg = WuxiaConfig.get();
         if (next.isAscension() && !cfg.bypassAscensionQuests && cfg.ascensionQuestsRequired > 0) {
             if (s.ascensionQuestsCompleted < cfg.ascensionQuestsRequired) {
@@ -197,6 +253,8 @@ public final class CultivationManager {
         }
 
         s.realm = next;
+        s.setMinorStage(MinorStageHelper.MIN_STAGE);
+        s.breakthroughReady = false;
         s.progress = 0;
         s.qi = s.realm.maxQi;
         markDirty(p);
@@ -223,7 +281,7 @@ public final class CultivationManager {
 
         var look = p.getRotationVec(1.0f);
         var box = p.getBoundingBox().stretch(look.multiply(5.0)).expand(1.2);
-        float dmg = s.realm.palmDamage();
+        float dmg = s.realm.palmDamage() * s.innateBody.combatPowerMultiplier * (1.0f + (s.minorStage - 1) * 0.03f);
         var src = p.getDamageSources().playerAttack(p);
         for (var t : p.getWorld().getOtherEntities(p, box, e -> e.isAlive() && e.isAttackable())) {
             t.damage(src, dmg);
@@ -369,6 +427,11 @@ public final class CultivationManager {
         setMod(p, EntityAttributes.GENERIC_MAX_HEALTH, H_ID, r.bonusHealth);
         setMod(p, EntityAttributes.GENERIC_ATTACK_DAMAGE, A_ID, r.bonusAttack);
         setMod(p, EntityAttributes.GENERIC_MOVEMENT_SPEED, S_ID, r.bonusSpeed);
+
+        int tier = r.ordinal();
+        setMod(p, EntityAttributes.GENERIC_ARMOR, ARMOR_ID, tier * 3.0);
+        setMod(p, EntityAttributes.GENERIC_ARMOR_TOUGHNESS, TOUGH_ID, tier * 1.5);
+        setMod(p, EntityAttributes.GENERIC_KNOCKBACK_RESISTANCE, KB_ID, Math.min(0.9, tier * 0.1));
         if (p.getHealth() > p.getMaxHealth()) p.setHealth(p.getMaxHealth());
     }
 
@@ -380,4 +443,38 @@ public final class CultivationManager {
             inst.addPersistentModifier(new EntityAttributeModifier(id, v, EntityAttributeModifier.Operation.ADD_VALUE));
         }
     }
+        private static void tickRealmEffectResistance(ServerPlayerEntity p, CultivationRealm r) {
+        if (p.age % 10 != 0) return;
+        int tier = r.ordinal();
+
+        if (tier >= 4) {
+            p.removeStatusEffect(StatusEffects.POISON);
+        }
+        if (tier >= 6) {
+            p.removeStatusEffect(StatusEffects.WITHER);
+        }
+
+        if (tier >= 2) {
+            shortenEffect(p, StatusEffects.SLOWNESS, 20);
+            shortenEffect(p, StatusEffects.MINING_FATIGUE, 20);
+            shortenEffect(p, StatusEffects.NAUSEA, 30);
+        }
+        if (tier >= 3) {
+            shortenEffect(p, StatusEffects.BLINDNESS, 20);
+            shortenEffect(p, StatusEffects.HUNGER, 20);
+            shortenEffect(p, StatusEffects.WEAKNESS, 20);
+        }
+    }
+
+        private static void shortenEffect(ServerPlayerEntity p, RegistryEntry<net.minecraft.entity.effect.StatusEffect> effect, int amount) {
+        StatusEffectInstance inst = p.getStatusEffect(effect);
+        if (inst == null) return;
+        int remaining = inst.getDuration() - amount;
+        p.removeStatusEffect(effect);
+        if (remaining > 5) {
+            p.addStatusEffect(new StatusEffectInstance(
+                    effect, remaining, inst.getAmplifier(), inst.isAmbient(), inst.shouldShowParticles(), inst.shouldShowIcon()));
+        }
+    }
+
 }
