@@ -45,7 +45,7 @@ public class WuxiaCultivation implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(CultivationSyncPayload.ID, CultivationSyncPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(CultivationActionPayload.ID, CultivationActionPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(DivineSenseResultPayload.ID, DivineSenseResultPayload.CODEC);
-        PayloadTypeRegistry.playS2C().register(WuxiaConfigPayload.ID, WuxiaConfigPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(WuxiaConfigPayload.ID, WuxiaConfigPayload.CODEC);
 
         ServerPlayConnectionEvents.JOIN.register((h, s, srv) -> {
             PlayerCultivationState state = CultivationManager.get(h.player);

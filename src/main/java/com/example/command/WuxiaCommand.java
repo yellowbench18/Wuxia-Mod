@@ -23,6 +23,7 @@ public final class WuxiaCommand {
                 });
 
         WuxiaRootCommands.attach(root);
+        WuxiaRealmCommands.attach(root);
         WuxiaGiveCommands.attach(root, registryAccess);
 
         dispatcher.register(root);
