@@ -382,23 +382,39 @@ public final class CultivationManager {
     public static void divineSense(ServerPlayerEntity player, int filterMode, String rawQuery) {
         PlayerCultivationState s = get(player);
         if (!s.realm.hasDivineSense()) {
-            player.sendMessage(Text.literal("Divine Sense requires Core Formation."), true);
+            player.sendMessage(Text.literal("Divine Sense requires Foundation Establishment."), true);
             return;
         }
         if (s.senseCooldownTicks > 0) {
             player.sendMessage(Text.literal("Divine Sense is on cooldown."), true);
             return;
         }
-        float cost = 40f;
+
+        double radius;
+        float cost;
+        float cooldownMult;
+        if (s.realm.ordinal() >= CultivationRealm.NASCENT_SOUL.ordinal()) {
+            radius = 36.0;
+            cost = 35f;
+            cooldownMult = 0.85f;
+        } else if (s.realm.ordinal() >= CultivationRealm.CORE_FORMATION.ordinal()) {
+            radius = 24.0;
+            cost = 40f;
+            cooldownMult = 1.0f;
+        } else {
+            radius = 12.0;
+            cost = 50f;
+            cooldownMult = 1.5f;
+        }
+
         if (s.qi < cost) {
-            player.sendMessage(Text.literal("Not enough Qi for Divine Sense."), true);
+            player.sendMessage(Text.literal("Not enough Qi for Divine Sense (" + (int) cost + " needed)."), true);
             return;
         }
 
         int duration = WuxiaConfig.get().senseDurationTicks;
         s.qi -= cost;
-        s.senseCooldownTicks = WuxiaConfig.get().senseCooldownTicks;
-        double radius = s.realm.ordinal() >= CultivationRealm.NASCENT_SOUL.ordinal() ? 36.0 : 24.0;
+        s.senseCooldownTicks = Math.max(20, Math.round(WuxiaConfig.get().senseCooldownTicks * cooldownMult));
         int r = (int) Math.ceil(radius);
         String query = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
 
@@ -442,7 +458,7 @@ public final class CultivationManager {
         ServerPlayNetworking.send(player, new DivineSenseResultPayload(duration, true, matches));
 
         player.sendMessage(Text.literal(
-                "Divine Sense: " + entities.size() + " entities, " + matches.size() + " targets detected."), true);
+                "Divine Sense (" + (int) radius + "m): " + entities.size() + " entities, " + matches.size() + " targets detected."), true);
         markDirty(player);
         sync(player);
     }
