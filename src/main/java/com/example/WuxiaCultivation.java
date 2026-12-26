@@ -22,8 +22,12 @@ import net.fabricmc.fabric.api.networking.v1.*;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.boss.WitherEntity;
 import net.minecraft.entity.boss.dragon.EnderDragonEntity;
+import net.minecraft.entity.mob.ElderGuardianEntity;
 import net.minecraft.entity.mob.HostileEntity;
+import net.minecraft.entity.mob.MobEntity;
+import net.minecraft.entity.mob.WardenEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -41,7 +45,7 @@ public class WuxiaCultivation implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(CultivationSyncPayload.ID, CultivationSyncPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(CultivationActionPayload.ID, CultivationActionPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(DivineSenseResultPayload.ID, DivineSenseResultPayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(WuxiaConfigPayload.ID, WuxiaConfigPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(WuxiaConfigPayload.ID, WuxiaConfigPayload.CODEC);
 
         ServerPlayConnectionEvents.JOIN.register((h, s, srv) -> {
             PlayerCultivationState state = CultivationManager.get(h.player);
@@ -60,27 +64,43 @@ public class WuxiaCultivation implements ModInitializer {
             }
         });
 
-        // Drop Monster Cores & record combat trial kills when a cultivator slays a hostile mob
+        // Drop Monster Cores & record combat trial kills when a cultivator slays a mob or animal
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
             if (entity.getWorld().isClient) return;
-            if (!(entity instanceof HostileEntity || entity instanceof EnderDragonEntity)) return;
+            if (!(entity instanceof MobEntity)) return;
             if (!(damageSource.getAttacker() instanceof ServerPlayerEntity killer)) return;
 
             PlayerCultivationState state = CultivationManager.get(killer);
-            state.addCombatTrialKills(1);
-            CultivationManager.markDirty(killer);
+            if (entity instanceof HostileEntity || entity instanceof EnderDragonEntity) {
+                state.addCombatTrialKills(1);
+                CultivationManager.markDirty(killer);
+            }
 
             CultivationRealm mobRealm = MobRealmManager.getRealm(entity);
             int mobStage = MobRealmManager.getStage(entity);
 
-            // Base 45% drop chance, rising with higher mob stage; bosses always drop
-            double dropChance = (entity instanceof EnderDragonEntity || mobRealm.ordinal() >= CultivationRealm.CORE_FORMATION.ordinal())
-                    ? 1.0
-                    : Math.min(0.90, 0.40 + (mobStage - 1) * 0.05);
+            boolean isBoss = entity instanceof EnderDragonEntity
+                    || entity instanceof WitherEntity
+                    || entity instanceof WardenEntity
+                    || entity instanceof ElderGuardianEntity;
+            boolean isCoreFormationOrAbove = mobRealm.ordinal() >= CultivationRealm.CORE_FORMATION.ordinal();
+            boolean isCrossRealm = mobRealm.ordinal() > state.realm.ordinal();
+
+            double dropChance;
+            if (isBoss || isCoreFormationOrAbove) {
+                dropChance = 1.0; // Guaranteed
+            } else if (isCrossRealm) {
+                int realmGap = Math.max(1, mobRealm.ordinal() - state.realm.ordinal());
+                dropChance = Math.min(0.95, 0.80 + (realmGap - 1) * 0.075 + (mobStage - 1) * 0.02);
+            } else {
+                dropChance = Math.min(0.75, 0.50 + (mobStage - 1) * 0.03);
+            }
 
             if (killer.getRandom().nextDouble() < dropChance) {
-                Item coreItem = WuxiaItems.coreForRealm(mobRealm);
-                int count = (entity instanceof EnderDragonEntity) ? 3 : 1;
+                Item coreItem = (entity instanceof HostileEntity || isBoss)
+                        ? WuxiaItems.coreForRealm(mobRealm)
+                        : WuxiaItems.MORTAL_BEAST_CORE;
+                int count = isBoss ? 3 : (isCrossRealm && killer.getRandom().nextDouble() < 0.25 ? 2 : 1);
                 entity.getWorld().spawnEntity(new ItemEntity(
                         entity.getWorld(), entity.getX(), entity.getY() + 0.5, entity.getZ(), new ItemStack(coreItem, count)));
             }
