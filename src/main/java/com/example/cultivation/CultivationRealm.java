@@ -3,17 +3,17 @@ package com.example.cultivation;
 public enum CultivationRealm {
     MORTAL("Mortal", 100f, 100, 0.0, 1.5, 0.0, 0xFFFFFF,
             "Qi Sensing ([Sneak] Meditate), Basic Qi Palm Strike [R]"),
-    QI_CONDENSATION("Qi Condensation", 250f, 300, 0.0, 4.0, 0.03, 0x38BDF8,
+    QI_CONDENSATION("Qi Condensation", 250f, 300, 4.0, 4.0, 0.03, 0x38BDF8,
             "Colored Hearts, +1.5 Atk, +30% Spd, Qinggong (Mid-Air Jump & Fall Guard)"),
-    FOUNDATION_ESTABLISHMENT("Foundation Establishment", 600f, 800, 0.0, 8.0, 0.06, 0x34D399,
+    FOUNDATION_ESTABLISHMENT("Foundation Establishment", 600f, 800, 10.0, 8.0, 0.06, 0x34D399,
             "Colored Hearts, +4.0 Atk, +60% Spd, Qi Flight (Double-Tap Space, Qi Drain)"),
-    CORE_FORMATION("Core Formation", 1400f, 2000, 0.0, 14.0, 0.09, 0xFBBF24,
+    CORE_FORMATION("Core Formation", 1400f, 2000, 20.0, 14.0, 0.09, 0xFBBF24,
             "Colored Hearts, +8.0 Atk, +90% Spd, Divine Sense [X] (24m Entity & Ore Scan)"),
-    NASCENT_SOUL("Nascent Soul", 3000f, 5000, 0.0, 22.0, 0.12, 0xC084FC,
+    NASCENT_SOUL("Nascent Soul", 3000f, 5000, 32.0, 22.0, 0.12, 0xC084FC,
             "Colored Hearts, +14.0 Atk, +120% Spd, 36m Divine Sense [X] & Qi Flight"),
-    SOUL_TRANSFORMATION("Soul Transformation", 6000f, 9000, 0.0, 32.0, 0.15, 0xF472B6,
+    SOUL_TRANSFORMATION("Soul Transformation", 6000f, 9000, 46.0, 32.0, 0.15, 0xF472B6,
             "Unlimited Qi Flight, Colored Hearts, 36m Divine Sense [X]"),
-    ASCENSION("Ascension", 12000f, 15000, 0.0, 48.0, 0.18, 0xFDE047,
+    ASCENSION("Ascension", 12000f, 15000, 60.0, 48.0, 0.18, 0xFDE047,
             "Immortal (Only Ascension Can Harm), Unlimited Flight, Side-Quest Realm");
 
     public final String title;

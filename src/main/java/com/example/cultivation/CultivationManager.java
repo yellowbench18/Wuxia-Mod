@@ -249,6 +249,7 @@ public final class CultivationManager {
                 s.breakthroughReady = false;
             }
             markDirty(p);
+            applyRealmAttributes(p, s.realm);
             sync(p);
             p.getWorld().playSound(null, p.getBlockPos(), SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, SoundCategory.PLAYERS, 0.9f, 1.2f);
             p.sendMessage(Text.literal("Advanced to " + s.realm.title + " Stage " + s.minorStage + "/" + MinorStageHelper.MAX_STAGE + "!")
@@ -286,6 +287,7 @@ public final class CultivationManager {
                     s.setMinorStage(MinorStageHelper.MIN_STAGE);
                     s.qi = 0f;
                     markDirty(p);
+                    applyRealmAttributes(p, s.realm);
                     sync(p);
 
                     p.setHealth(Math.max(2.0f, p.getHealth() * 0.25f));
@@ -509,7 +511,9 @@ public final class CultivationManager {
     }
 
     public static void applyRealmAttributes(ServerPlayerEntity p, CultivationRealm r) {
-        setMod(p, EntityAttributes.GENERIC_MAX_HEALTH, H_ID, r.bonusHealth);
+        PlayerCultivationState s = get(p);
+        double stageHealthBonus = (s.minorStage - 1) * 1.0; // +0.5 heart per stage above 1
+        setMod(p, EntityAttributes.GENERIC_MAX_HEALTH, H_ID, r.bonusHealth + stageHealthBonus);
         setMod(p, EntityAttributes.GENERIC_ATTACK_DAMAGE, A_ID, r.bonusAttack);
         setMod(p, EntityAttributes.GENERIC_MOVEMENT_SPEED, S_ID, r.bonusSpeed);
 
