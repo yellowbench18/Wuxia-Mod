@@ -5,6 +5,7 @@ import com.example.config.WuxiaConfig;
 import com.example.network.CultivationActionPayload;
 import com.example.network.CultivationSyncPayload;
 import com.example.network.DivineSenseResultPayload;
+import com.example.technique.TechniqueManager;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -20,7 +21,9 @@ import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.inventory.Inventory;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.registry.tag.BlockTags;
@@ -34,8 +37,6 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
-import com.example.technique.TechniqueManager;
-
 
 public final class CultivationManager {
     private static final Identifier H_ID = Identifier.of(WuxiaCultivation.MOD_ID, "realm_health");
@@ -151,9 +152,23 @@ public final class CultivationManager {
             float meditateQiGain = (1.25f + s.realm.ordinal() * 0.6f) * regenMult;
             s.qi = Math.min(s.realm.maxQi, s.qi + meditateQiGain);
 
-            int progressGain = Math.max(2, Math.round(2 * regenMult));
-            if (s.progress < s.realm.requiredProgress) {
-                s.progress = Math.min(s.realm.requiredProgress, s.progress + progressGain);
+            if (s.crippledMeridians) {
+                if (p.age % 40 == 0) {
+                    p.sendMessage(Text.literal("Your meridians are crippled! Consume a Restoration Pill to cultivate again.")
+                            .formatted(Formatting.RED), true);
+                }
+            } else {
+                int progressCap = cfg.requireMonsterCoresForProgress
+                        ? (s.realm.requiredProgress / 2)
+                        : s.realm.requiredProgress;
+
+                int progressGain = Math.max(2, Math.round(2 * regenMult));
+                if (s.progress < progressCap) {
+                    s.progress = Math.min(progressCap, s.progress + progressGain);
+                } else if (cfg.requireMonsterCoresForProgress && s.progress < s.realm.requiredProgress && p.age % 60 == 0) {
+                    p.sendMessage(Text.literal("Ambient Qi bottleneck reached (" + s.progress + "/" + s.realm.requiredProgress + "). Absorb Monster Cores!")
+                            .formatted(Formatting.YELLOW), true);
+                }
             }
 
             boolean justReachedPeak = (prevProg < s.realm.requiredProgress && s.progress >= s.realm.requiredProgress);
@@ -166,7 +181,7 @@ public final class CultivationManager {
                 } else if (s.realm.next() != s.realm) {
                     s.breakthroughReady = true;
                     p.sendMessage(Text.literal(
-                            "Stage 9 peak reached! Press [V] to attempt Major Breakthrough to " + s.realm.next().title + ".")
+                            "Stage 9 peak reached! Press [V] for Orthodox Breakthrough (with catalyst) or Reckless Gamble.")
                             .formatted(Formatting.GOLD), true);
                 }
             }
@@ -242,6 +257,11 @@ public final class CultivationManager {
         }
 
         // Major Realm Breakthrough (from Stage 9)
+        if (s.crippledMeridians) {
+            p.sendMessage(Text.literal("Cannot break through while meridians are crippled!").formatted(Formatting.RED), true);
+            return;
+        }
+
         WuxiaConfig cfg = WuxiaConfig.get();
         if (next.isAscension() && !cfg.bypassAscensionQuests && cfg.ascensionQuestsRequired > 0) {
             if (s.ascensionQuestsCompleted < cfg.ascensionQuestsRequired) {
@@ -249,6 +269,34 @@ public final class CultivationManager {
                         "Ascension side quests: " + s.ascensionQuestsCompleted + "/" + cfg.ascensionQuestsRequired)
                         .formatted(Formatting.LIGHT_PURPLE), true);
                 return;
+            }
+        }
+
+        if (!next.isAscension()) {
+            boolean hasCatalyst = tryConsumeBreakthroughCatalyst(p, s, next);
+            if (!hasCatalyst) {
+                double bonus = (s.rootPurity / 100.0) * 0.10 + (s.innateBody == InnateBody.JADE_VESSEL ? 0.10 : 0.0);
+                double chance = Math.min(0.85, cfg.forcedBreakthroughBaseChance + bonus);
+
+                if (p.getRandom().nextDouble() >= chance) {
+                    // Qi Deviation!
+                    s.crippledMeridians = true;
+                    s.breakthroughReady = false;
+                    s.progress = 0;
+                    s.setMinorStage(MinorStageHelper.MIN_STAGE);
+                    s.qi = 0f;
+                    markDirty(p);
+                    sync(p);
+
+                    p.setHealth(Math.max(2.0f, p.getHealth() * 0.25f));
+                    p.getWorld().playSound(null, p.getBlockPos(), SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, SoundCategory.PLAYERS, 1.0f, 0.7f);
+                    p.sendMessage(Text.literal("QI DEVIATION! Reckless breakthrough failed without a catalyst—your meridians are crippled!")
+                            .formatted(Formatting.DARK_RED, Formatting.BOLD), false);
+                    return;
+                }
+
+                p.sendMessage(Text.literal("Miracle! You survived a reckless breakthrough against the heavens!")
+                        .formatted(Formatting.GOLD, Formatting.BOLD), false);
             }
         }
 
@@ -261,6 +309,43 @@ public final class CultivationManager {
         applyRealmAttributes(p, s.realm);
         sync(p);
         sendRealmInfo(p, true);
+    }
+
+    private static boolean tryConsumeBreakthroughCatalyst(ServerPlayerEntity p, PlayerCultivationState s, CultivationRealm target) {
+        return switch (target) {
+            case QI_CONDENSATION -> s.combatTrialKills >= 10
+                    && consumeItem(p, Items.LAPIS_BLOCK, 1);
+            case FOUNDATION_ESTABLISHMENT -> s.combatTrialKills >= 25
+                    && consumeItem(p, Items.GOLDEN_APPLE, 1);
+            case CORE_FORMATION -> s.combatTrialKills >= 50
+                    && consumeItem(p, Items.HEART_OF_THE_SEA, 1);
+            case NASCENT_SOUL -> s.combatTrialKills >= 80
+                    && consumeItem(p, Items.NETHER_STAR, 1);
+            case SOUL_TRANSFORMATION -> s.combatTrialKills >= 120
+                    && hasItem(p, Items.DRAGON_BREATH, 1)
+                    && hasItem(p, Items.END_CRYSTAL, 1)
+                    && consumeItem(p, Items.DRAGON_BREATH, 1)
+                    && consumeItem(p, Items.END_CRYSTAL, 1);
+            default -> true;
+        };
+    }
+
+    private static boolean hasItem(ServerPlayerEntity p, Item item, int count) {
+        return p.getInventory().count(item) >= count;
+    }
+
+    private static boolean consumeItem(ServerPlayerEntity p, Item item, int count) {
+        if (!hasItem(p, item, count)) return false;
+        int remaining = count;
+        for (int i = 0; i < p.getInventory().size() && remaining > 0; i++) {
+            ItemStack stack = p.getInventory().getStack(i);
+            if (stack.isOf(item)) {
+                int take = Math.min(remaining, stack.getCount());
+                stack.decrement(take);
+                remaining -= take;
+            }
+        }
+        return true;
     }
 
     public static void performQiPalmStrike(ServerPlayerEntity p) {
@@ -443,7 +528,8 @@ public final class CultivationManager {
             inst.addPersistentModifier(new EntityAttributeModifier(id, v, EntityAttributeModifier.Operation.ADD_VALUE));
         }
     }
-        private static void tickRealmEffectResistance(ServerPlayerEntity p, CultivationRealm r) {
+
+    private static void tickRealmEffectResistance(ServerPlayerEntity p, CultivationRealm r) {
         if (p.age % 10 != 0) return;
         int tier = r.ordinal();
 
@@ -466,7 +552,7 @@ public final class CultivationManager {
         }
     }
 
-        private static void shortenEffect(ServerPlayerEntity p, RegistryEntry<net.minecraft.entity.effect.StatusEffect> effect, int amount) {
+    private static void shortenEffect(ServerPlayerEntity p, RegistryEntry<net.minecraft.entity.effect.StatusEffect> effect, int amount) {
         StatusEffectInstance inst = p.getStatusEffect(effect);
         if (inst == null) return;
         int remaining = inst.getDuration() - amount;
@@ -476,5 +562,4 @@ public final class CultivationManager {
                     effect, remaining, inst.getAmplifier(), inst.isAmbient(), inst.shouldShowParticles(), inst.shouldShowIcon()));
         }
     }
-
 }

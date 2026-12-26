@@ -7,5 +7,10 @@
   "key.wuxia.sense_filter": "Cycle Sense Filter",
   "key.wuxia.config": "Open Wuxia Config",
   "key.wuxia.cast_technique": "Cast Technique",
-  "key.wuxia.cycle_element": "Cycle Element"
+  "key.wuxia.cycle_element": "Cycle Element",
+  "item.wuxia.mortal_beast_core": "Mortal Beast Core",
+  "item.wuxia.spirit_beast_core": "Spirit Beast Core",
+  "item.wuxia.earth_beast_core": "Earth Beast Core",
+  "item.wuxia.heavenly_beast_core": "Heavenly Beast Core",
+  "item.wuxia.restoration_pill": "Meridian Restoration Pill"
 }

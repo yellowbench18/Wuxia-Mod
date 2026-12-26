@@ -18,6 +18,11 @@ public class PlayerCultivationState {
     public int minorStage = MinorStageHelper.MIN_STAGE;
     public boolean breakthroughReady = false;
 
+    // Anti-AFK combat trial, settlement spawn & Qi deviation state
+    public boolean joinedBefore = false;
+    public boolean crippledMeridians = false;
+    public int combatTrialKills = 0;
+
     // Slice 2: Innate constitution (locked after spawn unless changed via /wuxia or config)
     public boolean innateInitialized = false;
     public SpiritualRoot spiritualRoot = SpiritualRoot.NONE;
@@ -33,6 +38,11 @@ public class PlayerCultivationState {
     public void addAscensionQuestProgress(int amount, int required) {
         if (amount <= 0) return;
         this.ascensionQuestsCompleted = Math.min(Math.max(1, required), this.ascensionQuestsCompleted + amount);
+    }
+
+    public void addCombatTrialKills(int amount) {
+        if (amount <= 0) return;
+        this.combatTrialKills = Math.max(0, this.combatTrialKills + amount);
     }
 
     public void setMinorStage(int stage) {
@@ -103,6 +113,10 @@ public class PlayerCultivationState {
         nbt.putInt("MinorStage", minorStage);
         nbt.putBoolean("BreakthroughReady", breakthroughReady);
 
+        nbt.putBoolean("JoinedBefore", joinedBefore);
+        nbt.putBoolean("CrippledMeridians", crippledMeridians);
+        nbt.putInt("CombatTrialKills", combatTrialKills);
+
         nbt.putBoolean("InnateInitialized", innateInitialized);
         nbt.putString("SpiritualRoot", spiritualRoot.name());
         nbt.putInt("RootPurity", rootPurity);
@@ -132,6 +146,10 @@ public class PlayerCultivationState {
                 ? MinorStageHelper.clampStage(nbt.getInt("MinorStage"))
                 : MinorStageHelper.MIN_STAGE;
         this.breakthroughReady = nbt.getBoolean("BreakthroughReady");
+
+        this.joinedBefore = nbt.getBoolean("JoinedBefore");
+        this.crippledMeridians = nbt.getBoolean("CrippledMeridians");
+        this.combatTrialKills = Math.max(0, nbt.getInt("CombatTrialKills"));
 
         this.innateInitialized = nbt.getBoolean("InnateInitialized");
         this.spiritualRoot = SpiritualRoot.fromName(nbt.getString("SpiritualRoot"));

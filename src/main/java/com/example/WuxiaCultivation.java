@@ -4,8 +4,11 @@ import com.example.command.WuxiaCommand;
 import com.example.config.WuxiaConfig;
 import com.example.cultivation.CultivationManager;
 import com.example.cultivation.CultivationRealm;
+import com.example.cultivation.MobRealmManager;
 import com.example.cultivation.PlayerCultivationState;
 import com.example.cultivation.RootBiomeBlessings;
+import com.example.cultivation.SettlementSpawnHelper;
+import com.example.item.WuxiaItems;
 import com.example.network.*;
 import com.example.technique.TechniqueElement;
 import com.example.technique.TechniqueManager;
@@ -13,9 +16,16 @@ import com.example.technique.TechniqueState;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.*;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.ItemEntity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.boss.dragon.EnderDragonEntity;
+import net.minecraft.entity.mob.HostileEntity;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
@@ -26,6 +36,7 @@ public class WuxiaCultivation implements ModInitializer {
     @Override
     public void onInitialize() {
         WuxiaConfig.get();
+        WuxiaItems.registerAll();
 
         PayloadTypeRegistry.playS2C().register(CultivationSyncPayload.ID, CultivationSyncPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(CultivationActionPayload.ID, CultivationActionPayload.CODEC);
@@ -35,10 +46,44 @@ public class WuxiaCultivation implements ModInitializer {
         ServerPlayConnectionEvents.JOIN.register((h, s, srv) -> {
             PlayerCultivationState state = CultivationManager.get(h.player);
             state.rollInnateConstitutionIfNeeded(h.player.getRandom());
+            SettlementSpawnHelper.handleInitialSpawn(h.player, state);
 
             CultivationManager.applyRealmAttributes(h.player, state.realm);
             CultivationManager.sync(h.player);
             CultivationManager.sendRealmInfo(h.player, false);
+        });
+
+        // Assign cultivation realm, stage, HP scaling, and nameplate tag to spawned mobs
+        ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
+            if (entity instanceof LivingEntity living) {
+                MobRealmManager.ensureAssigned(living);
+            }
+        });
+
+        // Drop Monster Cores & record combat trial kills when a cultivator slays a hostile mob
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
+            if (entity.getWorld().isClient) return;
+            if (!(entity instanceof HostileEntity || entity instanceof EnderDragonEntity)) return;
+            if (!(damageSource.getAttacker() instanceof ServerPlayerEntity killer)) return;
+
+            PlayerCultivationState state = CultivationManager.get(killer);
+            state.addCombatTrialKills(1);
+            CultivationManager.markDirty(killer);
+
+            CultivationRealm mobRealm = MobRealmManager.getRealm(entity);
+            int mobStage = MobRealmManager.getStage(entity);
+
+            // Base 45% drop chance, rising with higher mob stage; bosses always drop
+            double dropChance = (entity instanceof EnderDragonEntity || mobRealm.ordinal() >= CultivationRealm.CORE_FORMATION.ordinal())
+                    ? 1.0
+                    : Math.min(0.90, 0.40 + (mobStage - 1) * 0.05);
+
+            if (killer.getRandom().nextDouble() < dropChance) {
+                Item coreItem = WuxiaItems.coreForRealm(mobRealm);
+                int count = (entity instanceof EnderDragonEntity) ? 3 : 1;
+                entity.getWorld().spawnEntity(new ItemEntity(
+                        entity.getWorld(), entity.getX(), entity.getY() + 0.5, entity.getZ(), new ItemStack(coreItem, count)));
+            }
         });
 
         ServerTickEvents.END_SERVER_TICK.register(srv -> {
@@ -96,7 +141,7 @@ public class WuxiaCultivation implements ModInitializer {
                         .formatted(Formatting.AQUA), true);
             } else if (payload.actionId() == CultivationActionPayload.ACTION_CAST_TECHNIQUE) {
                 TechniqueState tech = TechniqueManager.get(player);
-                boolean allowDestruction = payload.filterMode() != 1; // optional: set filterMode=1 for non-destructive cast
+                boolean allowDestruction = payload.filterMode() != 1;
                 TechniqueManager.castElementalSpell(player, tech.selectedElement, allowDestruction);
             }
         }));
