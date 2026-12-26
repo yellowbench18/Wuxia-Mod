@@ -32,7 +32,8 @@ import net.minecraft.util.math.Vec3d;
 import org.lwjgl.glfw.GLFW;
 
 public class WuxiaClient implements ClientModInitializer {
-    public static int clientRealmOrdinal = 0, clientProgress = 0, clientRequiredProgress = 100;
+    public static volatile int clientRealmOrdinal = 0;
+    public static int clientProgress = 0, clientRequiredProgress = 100;
     public static float clientQi = 100f, clientMaxQi = 100f;
 
     // Divine Sense state
@@ -47,6 +48,12 @@ public class WuxiaClient implements ClientModInitializer {
 
     public static boolean isDivineSenseFullbright() {
         return senseTicksRemaining > 0 && senseFullbright;
+    }
+
+    public static void setClientRealmOrdinal(int ordinal) {
+        int clamped = Math.max(0, Math.min(CultivationRealm.values().length - 1, ordinal));
+        clientRealmOrdinal = clamped;
+        BareHandMining.ClientRealmCache.setRealmOrdinal(clamped);
     }
 
     @Override
@@ -67,8 +74,7 @@ public class WuxiaClient implements ClientModInitializer {
 
         // S2C: Sync realm & Qi
         ClientPlayNetworking.registerGlobalReceiver(CultivationSyncPayload.ID, (p, ctx) -> ctx.client().execute(() -> {
-            clientRealmOrdinal = p.realmOrdinal();
-            BareHandMining.ClientRealmCache.setRealmOrdinal(p.realmOrdinal());
+            setClientRealmOrdinal(p.realmOrdinal());
             clientQi = p.qi();
             clientMaxQi = Math.max(1f, p.maxQi());
             clientProgress = p.progress();
@@ -143,7 +149,7 @@ public class WuxiaClient implements ClientModInitializer {
         // World-space X-Ray wireframe outlines
         WorldRenderEvents.LAST.register(WuxiaClient::renderDivineSenseOutlines);
 
-        // HUD Qi bar + active Divine Sense filter indicator
+        // HUD Qi bar, realm-tinted HP readout, and active Divine Sense filter indicator
         HudRenderCallback.EVENT.register((dc, tc) -> {
             MinecraftClient c = MinecraftClient.getInstance();
             if (c.player == null || c.options.hudHidden) return;
@@ -152,10 +158,19 @@ public class WuxiaClient implements ClientModInitializer {
             int fill = Math.round(bw * Math.max(0f, Math.min(1f, clientQi / clientMaxQi)));
             dc.fill(x - 1, y - 1, x + bw + 1, y + 7, 0xAA000000);
             dc.fill(x, y, x + fill, y + 6, 0xFF38BDF8);
+
             CultivationRealm[] realms = CultivationRealm.values();
-            String name = realms[Math.max(0, Math.min(realms.length - 1, clientRealmOrdinal))].title;
+            CultivationRealm realm = realms[Math.max(0, Math.min(realms.length - 1, clientRealmOrdinal))];
             int pct = Math.min(100, (clientProgress * 100) / clientRequiredProgress);
-            dc.drawCenteredTextWithShadow(c.textRenderer, name + " | " + pct + "%", w / 2, y - 11, 0xE2E8F0);
+            int realmColor = 0xFF000000 | realm.heartTintRgb;
+
+            dc.drawCenteredTextWithShadow(
+                    c.textRenderer,
+                    realm.title + " | " + pct + "% | HP " + Math.round(c.player.getHealth()) + "/" + Math.round(c.player.getMaxHealth()),
+                    w / 2,
+                    y - 11,
+                    realmColor
+            );
 
             if (senseTicksRemaining > 0) {
                 String senseHud = "Divine Sense [" + getFilterLabel() + "] " + (senseTicksRemaining / 20 + 1) + "s";

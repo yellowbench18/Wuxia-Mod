@@ -8,8 +8,7 @@
     "RealmCombatMixin"
   ],
   "client": [
-    "LightmapTextureManagerMixin",
-    "HeartTintMixin"
+    "LightmapTextureManagerMixin"
   ],
   "injectors": {
     "defaultRequire": 1
