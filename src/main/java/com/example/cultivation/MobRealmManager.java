@@ -1,9 +1,11 @@
 package com.example.cultivation;
 
+import com.example.WuxiaCultivation;
 import com.example.config.WuxiaConfig;
 import java.util.List;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.attribute.EntityAttributeInstance;
+import net.minecraft.entity.attribute.EntityAttributeModifier;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.boss.WitherEntity;
 import net.minecraft.entity.boss.dragon.EnderDragonEntity;
@@ -12,11 +14,14 @@ import net.minecraft.entity.mob.HostileEntity;
 import net.minecraft.entity.mob.WardenEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.random.Random;
 
 public final class MobRealmManager {
     private static final String TAG_PREFIX_REALM = "wuxia_realm:";
     private static final String TAG_PREFIX_STAGE = "wuxia_stage:";
+    private static final Identifier REALM_DAMAGE_MOD_ID =
+            Identifier.of(WuxiaCultivation.MOD_ID, "mob_realm_damage");
 
     private MobRealmManager() {}
 
@@ -27,7 +32,10 @@ public final class MobRealmManager {
         WuxiaConfig cfg = WuxiaConfig.get();
         if (!cfg.enableMobRealms) return;
 
-        if (hasRealmTag(entity)) return;
+        if (hasRealmTag(entity)) {
+            applyDamageScaling(entity);
+            return;
+        }
 
         CultivationRealm baseRealm = baseRealmFor(entity);
         int stage = 5;
@@ -50,6 +58,7 @@ public final class MobRealmManager {
 
         saveTags(entity, finalRealm, stage);
         applyHealthScaling(entity, finalRealm, stage);
+        applyDamageScaling(entity);
         applyNameplate(entity, finalRealm, stage);
     }
 
@@ -78,6 +87,21 @@ public final class MobRealmManager {
         double mult = 1.0 + (realm.ordinal() * 0.35) + ((stage - 5) * 0.06);
         maxHp.setBaseValue(maxHp.getBaseValue() * Math.max(0.5, mult));
         entity.setHealth(entity.getMaxHealth());
+    }
+
+    private static void applyDamageScaling(LivingEntity entity) {
+        EntityAttributeInstance attackDamage = entity.getAttributeInstance(EntityAttributes.GENERIC_ATTACK_DAMAGE);
+        if (attackDamage == null) return;
+
+        attackDamage.removeModifier(REALM_DAMAGE_MOD_ID);
+        double bonusFactor = damageMultiplier(entity) - 1.0;
+        if (bonusFactor != 0.0) {
+            attackDamage.addPersistentModifier(new EntityAttributeModifier(
+                    REALM_DAMAGE_MOD_ID,
+                    bonusFactor,
+                    EntityAttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+            ));
+        }
     }
 
     private static void applyNameplate(LivingEntity entity, CultivationRealm realm, int stage) {

@@ -37,6 +37,7 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.chunk.WorldChunk;
 
 public final class CultivationManager {
     private static final Identifier H_ID = Identifier.of(WuxiaCultivation.MOD_ID, "realm_health");
@@ -421,6 +422,7 @@ public final class CultivationManager {
         s.qi -= cost;
         s.senseCooldownTicks = Math.max(20, Math.round(WuxiaConfig.get().senseCooldownTicks * cooldownMult));
         int r = (int) Math.ceil(radius);
+        double radiusSq = radius * radius;
         String query = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
 
         ServerWorld world = player.getServerWorld();
@@ -440,10 +442,27 @@ public final class CultivationManager {
         int maxChunkX = (origin.getX() + r) >> 4;
         int minChunkZ = (origin.getZ() - r) >> 4;
         int maxChunkZ = (origin.getZ() + r) >> 4;
+        int minY = Math.max(world.getBottomY(), origin.getY() - r);
+        int maxY = Math.min(world.getTopY() - 1, origin.getY() + r);
 
         for (int cx = minChunkX; cx <= maxChunkX; cx++) {
             for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
-                if (!world.getChunkManager().isChunkLoaded(cx, cz)) {
+                WorldChunk chunk = world.getChunkManager().getWorldChunk(cx, cz, false);
+                if (chunk == null) {
+                    continue;
+                }
+
+                if (filterMode == CultivationActionPayload.FILTER_CONTAINERS) {
+                    for (BlockEntity be : chunk.getBlockEntities().values()) {
+                        if (be instanceof Inventory inv && be.getPos().getSquaredDistance(origin) <= radiusSq) {
+                            int nonEmpty = 0;
+                            for (int i = 0; i < inv.size(); i++) {
+                                if (!inv.getStack(i).isEmpty()) nonEmpty++;
+                            }
+                            String name = be.getCachedState().getBlock().getName().getString() + " (" + nonEmpty + " stacks)";
+                            matches.add(new DivineSenseResultPayload.Entry(be.getPos().toImmutable(), 0xFFA500, name));
+                        }
+                    }
                     continue;
                 }
 
@@ -453,10 +472,22 @@ public final class CultivationManager {
                 int endZ = Math.min(origin.getZ() + r, (cz << 4) + 15);
 
                 for (int x = startX; x <= endX; x++) {
-                    for (int y = origin.getY() - r; y <= origin.getY() + r; y++) {
-                        for (int z = startZ; z <= endZ; z++) {
+                    double dx = x - origin.getX();
+                    double dxSq = dx * dx;
+                    for (int z = startZ; z <= endZ; z++) {
+                        double dz = z - origin.getZ();
+                        double horizontalSq = dxSq + dz * dz;
+                        if (horizontalSq > radiusSq) {
+                            continue;
+                        }
+
+                        for (int y = minY; y <= maxY; y++) {
+                            double dy = y - origin.getY();
+                            if (horizontalSq + dy * dy > radiusSq) {
+                                continue;
+                            }
                             pos.set(x, y, z);
-                            BlockState state = world.getBlockState(pos);
+                            BlockState state = chunk.getBlockState(pos);
                             if (state.isAir()) {
                                 continue;
                             }
