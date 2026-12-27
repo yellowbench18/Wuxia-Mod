@@ -2,6 +2,12 @@ package com.example.technique;
 
 import com.example.cultivation.CultivationManager;
 import com.example.cultivation.PlayerCultivationState;
+import com.example.technique.combat.palm.DefaultPalmTechnique;
+import com.example.technique.combat.palm.EarthPalmTechnique;
+import com.example.technique.combat.palm.FlamePalmTechnique;
+import com.example.technique.combat.palm.LightningPalmTechnique;
+import com.example.technique.combat.palm.WaterPalmTechnique;
+import com.example.technique.combat.palm.WoodPalmTechnique;
 import java.util.EnumMap;
 import java.util.Map;
 import net.minecraft.server.network.ServerPlayerEntity;

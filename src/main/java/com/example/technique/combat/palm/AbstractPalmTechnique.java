@@ -1,8 +1,12 @@
-package com.example.technique;
+package com.example.technique.combat.palm;
 
 import com.example.cultivation.CultivationManager;
 import com.example.cultivation.CultivationRealm;
 import com.example.cultivation.PlayerCultivationState;
+import com.example.technique.ProficiencyTier;
+import com.example.technique.TechniqueElement;
+import com.example.technique.TechniqueState;
+import com.example.technique.TechniqueStrategy;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.particle.ParticleEffect;
@@ -16,7 +20,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 
-abstract class AbstractPalmTechnique implements TechniqueStrategy {
+public abstract class AbstractPalmTechnique implements TechniqueStrategy {
     protected abstract ParticleEffect particle();
 
     @Override

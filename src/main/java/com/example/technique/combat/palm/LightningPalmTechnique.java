@@ -1,6 +1,8 @@
-package com.example.technique;
+package com.example.technique.combat.palm;
 
 import com.example.cultivation.PlayerCultivationState;
+import com.example.technique.ProficiencyTier;
+import com.example.technique.TechniqueElement;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
@@ -13,15 +15,15 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 
-final class WaterPalmTechnique extends AbstractPalmTechnique {
+public final class LightningPalmTechnique extends AbstractPalmTechnique {
     @Override
     public TechniqueElement element() {
-        return TechniqueElement.WATER;
+        return TechniqueElement.LIGHTNING;
     }
 
     @Override
     protected ParticleEffect particle() {
-        return ParticleTypes.SPLASH;
+        return ParticleTypes.ELECTRIC_SPARK;
     }
 
     @Override
@@ -32,18 +34,19 @@ final class WaterPalmTechnique extends AbstractPalmTechnique {
             ProficiencyTier tier,
             LivingEntity target,
             float damage) {
-        int duration = 30 + tier.ordinal() * 20;
-        int amplifier = tier.ordinal() >= ProficiencyTier.MASTER.ordinal() ? 2 : 1;
-        target.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, duration, amplifier, false, true));
-        target.extinguish();
+        if (tier.ordinal() >= ProficiencyTier.ADEPT.ordinal()) {
+            int duration = 20 + tier.ordinal() * 15;
+            target.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, duration, 1, false, true));
+            target.addStatusEffect(new StatusEffectInstance(StatusEffects.WEAKNESS, duration, 0, false, true));
+        }
     }
 
     @Override
     public void spawnImpactEffects(
             ServerWorld world, Vec3d impact, BlockPos center, double radius, int blocksBroken) {
         world.spawnParticles(
-                ParticleTypes.BUBBLE_POP, impact.x, impact.y, impact.z, 18, radius * 0.45, 0.3, radius * 0.45, 0.05);
+                ParticleTypes.SONIC_BOOM, impact.x, impact.y, impact.z, 1, 0.0, 0.0, 0.0, 0.0);
         world.playSound(
-                null, center, SoundEvents.ENTITY_PLAYER_SPLASH_HIGH_SPEED, SoundCategory.PLAYERS, 0.8f, 0.95f);
+                null, center, SoundEvents.ENTITY_LIGHTNING_BOLT_IMPACT, SoundCategory.PLAYERS, 0.45f, 1.35f);
     }
 }
