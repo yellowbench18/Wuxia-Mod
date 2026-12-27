@@ -1,7 +1,8 @@
 package com.example.technique.combat.palm;
 
-
 import com.example.cultivation.PlayerCultivationState;
+import com.example.technique.ProficiencyTier;
+import com.example.technique.TechniqueElement;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
@@ -14,7 +15,7 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 
-final class EarthPalmTechnique extends AbstractPalmTechnique {
+public final class EarthPalmTechnique extends AbstractPalmTechnique {
     @Override
     public TechniqueElement element() {
         return TechniqueElement.EARTH;
