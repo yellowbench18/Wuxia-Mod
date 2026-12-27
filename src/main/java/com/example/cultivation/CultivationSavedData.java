@@ -1,6 +1,7 @@
 package com.example.cultivation;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.nbt.NbtCompound;
@@ -20,10 +21,19 @@ public class CultivationSavedData extends PersistentState {
     );
 
     public static CultivationSavedData getServerState(MinecraftServer server) {
-        PersistentStateManager manager = server.getWorld(World.OVERWORLD).getPersistentStateManager();
-        CultivationSavedData state = manager.getOrCreate(TYPE, "wuxia_cultivation");
-        state.markDirty();
-        return state;
+        ServerWorldGuard guard = resolveOverworldManager(server);
+        return guard.manager().getOrCreate(TYPE, "wuxia_cultivation");
+    }
+
+    private record ServerWorldGuard(PersistentStateManager manager) {}
+
+    private static ServerWorldGuard resolveOverworldManager(MinecraftServer server) {
+        Objects.requireNonNull(server, "MinecraftServer must not be null");
+        var overworld = server.getWorld(World.OVERWORLD);
+        if (overworld == null) {
+            throw new IllegalStateException("Overworld is not loaded; cannot access wuxia_cultivation state");
+        }
+        return new ServerWorldGuard(overworld.getPersistentStateManager());
     }
 
     @Override
