@@ -30,6 +30,7 @@ public final class WuxiaGiveCommands {
 
     public static void attach(LiteralArgumentBuilder<ServerCommandSource> root, CommandRegistryAccess access) {
         root.then(CommandManager.literal("give")
+                .requires(src -> src.hasPermissionLevel(2))
                 .then(CommandManager.argument("player", EntityArgumentType.player())
                         .then(CommandManager.argument("item", IdentifierArgumentType.identifier())
                                 .suggests(WUXIA_ITEMS)
