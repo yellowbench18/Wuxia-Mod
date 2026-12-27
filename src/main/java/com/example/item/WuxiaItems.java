@@ -1,6 +1,7 @@
 package com.example.item;
 
 import com.example.WuxiaCultivation;
+import com.example.advancement.WuxiaAdvancements;
 import com.example.cultivation.CultivationManager;
 import com.example.cultivation.CultivationRealm;
 import com.example.cultivation.PlayerCultivationState;
@@ -135,6 +136,7 @@ public final class WuxiaItems {
                 }
 
                 s.crippledMeridians = false;
+                WuxiaAdvancements.grant(player, "qi_deviation_recovery", "restored");
                 s.qi = Math.max(s.qi, s.realm.maxQi * 0.25f);
                 if (!player.isCreative()) {
                     stack.decrement(1);

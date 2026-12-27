@@ -1,0 +1,22 @@
+{
+  "parent": "wuxia:nascent_soul",
+  "display": {
+    "icon": {
+      "id": "minecraft:end_crystal"
+    },
+    "title": {
+      "text": "Soul Transformation"
+    },
+    "description": {
+      "text": "Transform your soul with Dragon Breath, an End Crystal, and 120 kills."
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": {
+    "realm_reached": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

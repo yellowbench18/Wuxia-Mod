@@ -11,6 +11,7 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 
 public final class DivineSenseScreen extends Screen {
@@ -39,6 +40,16 @@ public final class DivineSenseScreen extends Screen {
 
         int left = 16;
         int top = 24;
+
+        addDrawableChild(ButtonWidget.builder(
+                        Text.literal("Jade Manual").formatted(Formatting.AQUA),
+                        btn -> {
+                            if (client != null) {
+                                client.setScreen(new JadeManualScreen(this));
+                            }
+                        })
+                .dimensions(width - 106, 4, 90, 18)
+                .build());
 
         searchBox = new TextFieldWidget(textRenderer, left, top, 240, 20, Text.literal("Search ore, block, or entity"));
         searchBox.setText(filter.searchQuery());
@@ -147,7 +158,9 @@ public final class DivineSenseScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        renderBackground(context, mouseX, mouseY, delta);
+        context.fill(0, 0, width, height, 0xE6090D14);
+        context.fill(10, 2, width - 10, height - 2, 0xCC0F172A);
+        context.drawBorder(10, 2, width - 10, height - 4, 0xFF334155);
         context.drawTextWithShadow(textRenderer, title, 16, 10, 0xFFFFFF);
         super.render(context, mouseX, mouseY, delta);
     }

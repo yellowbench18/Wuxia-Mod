@@ -1,0 +1,34 @@
+{
+  "parent": "wuxia:root",
+  "display": {
+    "icon": {
+      "id": "wuxia:spirit_beast_core"
+    },
+    "title": {
+      "text": "Core Hunter"
+    },
+    "description": {
+      "text": "Claim a Beast Core from the wild to break ambient Qi bottlenecks."
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false
+  },
+  "criteria": {
+    "has_core": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "wuxia:mortal_beast_core",
+              "wuxia:spirit_beast_core",
+              "wuxia:earth_beast_core",
+              "wuxia:heavenly_beast_core"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "parent": "wuxia:foundation_establishment",
+  "display": {
+    "icon": {
+      "id": "minecraft:heart_of_the_sea"
+    },
+    "title": {
+      "text": "Core Formation"
+    },
+    "description": {
+      "text": "Condense a Golden Core with 50 trial kills and a Heart of the Sea."
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": {
+    "realm_reached": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

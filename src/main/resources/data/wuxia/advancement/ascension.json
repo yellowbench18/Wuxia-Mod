@@ -1,0 +1,22 @@
+{
+  "parent": "wuxia:soul_transformation",
+  "display": {
+    "icon": {
+      "id": "wuxia:heavenly_beast_core"
+    },
+    "title": {
+      "text": "Ascension"
+    },
+    "description": {
+      "text": "Transcend mortal limits and stand above Heavenly Dao."
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": {
+    "realm_reached": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

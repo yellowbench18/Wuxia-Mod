@@ -43,6 +43,21 @@ public class WuxiaClient implements ClientModInitializer {
     public static int clientProgress = 0, clientRequiredProgress = 100;
     public static float clientQi = 100f, clientMaxQi = 100f;
 
+    // Synced guide / constitution state
+    public static volatile int clientMinorStage = 1;
+    public static volatile boolean clientBreakthroughReady = false;
+    public static volatile boolean clientCrippledMeridians = false;
+    public static volatile int clientCombatTrialKills = 0;
+    public static volatile int clientAscensionQuestsCompleted = 0;
+    public static volatile String clientSpiritualRoot = "Unknown";
+    public static volatile int clientRootPurity = 0;
+    public static volatile String clientInnateBody = "None";
+    public static volatile boolean clientActiveBiomeBlessing = false;
+    public static volatile boolean clientRequireMonsterCoresForProgress = false;
+    public static volatile int clientAscensionQuestsRequired = 0;
+    public static volatile boolean clientBypassAscensionQuests = false;
+    public static volatile double clientForcedBreakthroughBaseChance = 0.0;
+
     // Divine Sense state
     private static List<DivineSenseResultPayload.Entry> senseEntries = Collections.emptyList();
     private static int senseTicksRemaining = 0;
@@ -102,13 +117,26 @@ public class WuxiaClient implements ClientModInitializer {
                 "key.wuxia.config", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "category.wuxia.cultivation"));
         WuxiaClientKeybinds.init();
 
-        // S2C: Sync realm & Qi
+        // S2C: Sync realm, Qi, constitution & breakthrough gates
         ClientPlayNetworking.registerGlobalReceiver(CultivationSyncPayload.ID, (p, ctx) -> ctx.client().execute(() -> {
             setClientRealmOrdinal(p.realmOrdinal());
             clientQi = p.qi();
             clientMaxQi = Math.max(1f, p.maxQi());
             clientProgress = p.progress();
             clientRequiredProgress = Math.max(1, p.requiredProgress());
+            clientMinorStage = p.minorStage();
+            clientBreakthroughReady = p.breakthroughReady();
+            clientCrippledMeridians = p.crippledMeridians();
+            clientCombatTrialKills = p.combatTrialKills();
+            clientAscensionQuestsCompleted = p.ascensionQuestsCompleted();
+            clientSpiritualRoot = p.spiritualRoot();
+            clientRootPurity = p.rootPurity();
+            clientInnateBody = p.innateBody();
+            clientActiveBiomeBlessing = p.activeBiomeBlessing();
+            clientRequireMonsterCoresForProgress = p.requireMonsterCoresForProgress();
+            clientAscensionQuestsRequired = p.ascensionQuestsRequired();
+            clientBypassAscensionQuests = p.bypassAscensionQuests();
+            clientForcedBreakthroughBaseChance = p.forcedBreakthroughBaseChance();
         }));
 
         // S2C: Receive Divine Sense scan matches & fullbright duration

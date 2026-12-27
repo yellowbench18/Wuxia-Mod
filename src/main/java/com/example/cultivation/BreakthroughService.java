@@ -1,5 +1,6 @@
 package com.example.cultivation;
 
+import com.example.advancement.WuxiaAdvancements;
 import com.example.config.WuxiaConfig;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -96,6 +97,7 @@ public final class BreakthroughService {
         }
 
         s.realm = next;
+        WuxiaAdvancements.grantRealm(p, s.realm);
         s.setMinorStage(MinorStageHelper.MIN_STAGE);
         s.breakthroughReady = false;
         s.progress = 0;

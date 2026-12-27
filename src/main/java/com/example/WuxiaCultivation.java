@@ -1,5 +1,6 @@
 package com.example;
 
+import com.example.advancement.WuxiaAdvancements;
 import com.example.command.WuxiaCommand;
 import com.example.config.WuxiaConfig;
 import com.example.cultivation.CultivationManager;
@@ -53,6 +54,9 @@ public class WuxiaCultivation implements ModInitializer {
             PlayerCultivationState state = CultivationManager.get(h.player);
             state.rollInnateConstitutionIfNeeded(h.player.getRandom());
             SettlementSpawnHelper.handleInitialSpawn(h.player, state);
+
+            WuxiaAdvancements.grant(h.player, "root", "join");
+            WuxiaAdvancements.grantRealm(h.player, state.realm);
 
             CultivationManager.applyRealmAttributes(h.player, state.realm);
             CultivationManager.sync(h.player);
@@ -203,6 +207,7 @@ public class WuxiaCultivation implements ModInitializer {
                 state.qi = state.realm.maxQi;
                 state.ascensionQuestsCompleted = Math.max(state.ascensionQuestsCompleted, cfg.ascensionQuestsRequired);
 
+                WuxiaAdvancements.grantRealm(player, state.realm);
                 CultivationManager.applyRealmAttributes(player, state.realm);
                 CultivationManager.sync(player);
                 player.sendMessage(Text.literal("Ascension realm granted.").formatted(Formatting.GOLD), true);

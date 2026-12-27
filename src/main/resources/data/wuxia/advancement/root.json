@@ -1,0 +1,21 @@
+{
+  "display": {
+    "icon": {
+      "id": "wuxia:mortal_beast_core"
+    },
+    "title": {
+      "text": "Path of Cultivation"
+    },
+    "description": {
+      "text": "Step onto the Wuxia road, refine Qi, and survive breakthroughs."
+    },
+    "background": "minecraft:textures/gui/advancements/backgrounds/stone.png",
+    "show_toast": false,
+    "announce_to_chat": false
+  },
+  "criteria": {
+    "join": {
+      "trigger": "minecraft:tick"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "parent": "wuxia:root",
+  "display": {
+    "icon": {
+      "id": "wuxia:restoration_pill"
+    },
+    "title": {
+      "text": "Mending Shattered Meridians"
+    },
+    "description": {
+      "text": "Survive Qi Deviation and restore your meridians with a Restoration Pill."
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false
+  },
+  "criteria": {
+    "restored": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

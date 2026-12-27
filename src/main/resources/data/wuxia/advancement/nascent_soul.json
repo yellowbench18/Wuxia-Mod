@@ -1,0 +1,22 @@
+{
+  "parent": "wuxia:core_formation",
+  "display": {
+    "icon": {
+      "id": "minecraft:nether_star"
+    },
+    "title": {
+      "text": "Nascent Soul"
+    },
+    "description": {
+      "text": "Birth your Nascent Soul with 80 trial kills and a Nether Star."
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": {
+    "realm_reached": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

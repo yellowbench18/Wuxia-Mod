@@ -1,0 +1,22 @@
+{
+  "parent": "wuxia:qi_condensation",
+  "display": {
+    "icon": {
+      "id": "minecraft:golden_apple"
+    },
+    "title": {
+      "text": "Foundation Establishment"
+    },
+    "description": {
+      "text": "Anchor your Dao foundation after 25 trial kills and a Golden Apple."
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": {
+    "realm_reached": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

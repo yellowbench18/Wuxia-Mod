@@ -1,5 +1,6 @@
 package com.example.command;
 
+import com.example.advancement.WuxiaAdvancements;
 import com.example.cultivation.CultivationManager;
 import com.example.cultivation.CultivationRealm;
 import com.example.cultivation.MinorStageHelper;
@@ -141,6 +142,7 @@ public final class WuxiaRealmCommands {
             target.getAbilities().flying = false;
             target.sendAbilitiesUpdate();
         }
+        WuxiaAdvancements.grantRealm(target, state.realm);
         CultivationManager.markDirty(target);
         CultivationManager.applyRealmAttributes(target, state.realm);
         CultivationManager.sync(target);

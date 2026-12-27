@@ -16,7 +16,21 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
 public final class CultivationManager {
-    private record SyncSnapshot(int realmOrdinal, float qi, int progress) {}
+    private record SyncSnapshot(
+            int realmOrdinal,
+            float qi,
+            int progress,
+            int minorStage,
+            boolean breakthroughReady,
+            boolean crippledMeridians,
+            int combatTrialKills,
+            int ascensionQuestsCompleted,
+            boolean activeBiomeBlessing,
+            boolean requireMonsterCoresForProgress,
+            int ascensionQuestsRequired,
+            boolean bypassAscensionQuests,
+            double forcedBreakthroughBaseChance
+    ) {}
 
     private static final int COOLDOWN_DIRTY_INTERVAL_TICKS = 100;
 
@@ -53,13 +67,50 @@ public final class CultivationManager {
 
     public static void sync(ServerPlayerEntity p) {
         PlayerCultivationState s = get(p);
+        WuxiaConfig cfg = WuxiaConfig.get();
         int realmOrdinal = s.realm.ordinal();
-        LAST_SYNCED.put(p.getUuid(), new SyncSnapshot(realmOrdinal, s.qi, s.progress));
+        String rootName = s.spiritualRoot != null ? s.spiritualRoot.toString() : "Unknown";
+        String bodyName = s.innateBody != null ? s.innateBody.toString() : "None";
+
+        LAST_SYNCED.put(p.getUuid(), new SyncSnapshot(
+                realmOrdinal,
+                s.qi,
+                s.progress,
+                s.minorStage,
+                s.breakthroughReady,
+                s.crippledMeridians,
+                s.combatTrialKills,
+                s.ascensionQuestsCompleted,
+                s.activeBiomeBlessing,
+                cfg.requireMonsterCoresForProgress,
+                cfg.ascensionQuestsRequired,
+                cfg.bypassAscensionQuests,
+                cfg.forcedBreakthroughBaseChance
+        ));
+
         ServerPlayNetworking.send(p, new CultivationSyncPayload(
-                realmOrdinal, s.qi, s.realm.maxQi, s.progress, s.realm.requiredProgress));
+                realmOrdinal,
+                s.qi,
+                s.realm.maxQi,
+                s.progress,
+                s.realm.requiredProgress,
+                s.minorStage,
+                s.breakthroughReady,
+                s.crippledMeridians,
+                s.combatTrialKills,
+                s.ascensionQuestsCompleted,
+                rootName,
+                s.rootPurity,
+                bodyName,
+                s.activeBiomeBlessing,
+                cfg.requireMonsterCoresForProgress,
+                cfg.ascensionQuestsRequired,
+                cfg.bypassAscensionQuests,
+                cfg.forcedBreakthroughBaseChance
+        ));
     }
 
-    private static boolean hasSyncDelta(UUID playerId, PlayerCultivationState s) {
+    private static boolean hasSyncDelta(UUID playerId, PlayerCultivationState s, WuxiaConfig cfg) {
         SyncSnapshot prev = LAST_SYNCED.get(playerId);
         if (prev == null) {
             return true;
@@ -67,7 +118,17 @@ public final class CultivationManager {
         int realmOrdinal = s.realm.ordinal();
         return prev.realmOrdinal() != realmOrdinal
                 || prev.progress() != s.progress
-                || Math.abs(prev.qi() - s.qi) >= 0.05f;
+                || Math.abs(prev.qi() - s.qi) >= 0.05f
+                || prev.minorStage() != s.minorStage
+                || prev.breakthroughReady() != s.breakthroughReady
+                || prev.crippledMeridians() != s.crippledMeridians
+                || prev.combatTrialKills() != s.combatTrialKills
+                || prev.ascensionQuestsCompleted() != s.ascensionQuestsCompleted
+                || prev.activeBiomeBlessing() != s.activeBiomeBlessing
+                || prev.requireMonsterCoresForProgress() != cfg.requireMonsterCoresForProgress
+                || prev.ascensionQuestsRequired() != cfg.ascensionQuestsRequired
+                || prev.bypassAscensionQuests() != cfg.bypassAscensionQuests
+                || Double.compare(prev.forcedBreakthroughBaseChance(), cfg.forcedBreakthroughBaseChance) != 0;
     }
 
     public static void sendRealmInfo(ServerPlayerEntity p, boolean headerBreakthrough) {
@@ -97,7 +158,7 @@ public final class CultivationManager {
                         .formatted(Formatting.YELLOW)), false);
 
         p.sendMessage(Text.literal("• Controls: ").formatted(Formatting.GRAY)
-                .append(Text.literal("[Sneak] Meditate | [V] Breakthrough | [G] or /wuxia View Abilities")
+                .append(Text.literal("[Sneak] Meditate | [V] Breakthrough | [G] or /wuxia View Abilities | [C] Sense & Manual")
                         .formatted(Formatting.GREEN)), false);
     }
 
@@ -204,7 +265,7 @@ public final class CultivationManager {
         if (stateChanged || periodicCooldownDirty || (mutated && p.age % 5 == 0)) {
             markDirty(p);
         }
-        if (stateChanged || (p.age % 5 == 0 && hasSyncDelta(p.getUuid(), s))) {
+        if (stateChanged || (p.age % 5 == 0 && hasSyncDelta(p.getUuid(), s, cfg))) {
             sync(p);
         }
     }

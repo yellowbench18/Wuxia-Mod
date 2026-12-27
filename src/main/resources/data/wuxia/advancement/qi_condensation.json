@@ -1,0 +1,22 @@
+{
+  "parent": "wuxia:root",
+  "display": {
+    "icon": {
+      "id": "minecraft:lapis_block"
+    },
+    "title": {
+      "text": "Qi Condensation"
+    },
+    "description": {
+      "text": "Gather Qi into your dantian and complete your first major breakthrough."
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": {
+    "realm_reached": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}
