@@ -10,6 +10,7 @@ import com.example.cultivation.RootBiomeBlessings;
 import com.example.cultivation.SettlementSpawnHelper;
 import com.example.item.WuxiaItems;
 import com.example.network.*;
+import com.example.sense.DivineSenseNetwork;
 import com.example.technique.TechniqueElement;
 import com.example.technique.TechniqueManager;
 import com.example.technique.TechniqueState;
@@ -58,8 +59,10 @@ public class WuxiaCultivation implements ModInitializer {
             CultivationManager.sendRealmInfo(h.player, false);
         });
 
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                CultivationManager.clearPlayerSyncCache(handler.player.getUuid()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            CultivationManager.clearPlayerSyncCache(handler.player.getUuid());
+            DivineSenseNetwork.clear(handler.player.getUuid());
+        });
 
         ServerLifecycleEvents.SERVER_STOPPED.register(
                 CultivationManager::clearServerCache);

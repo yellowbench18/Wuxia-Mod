@@ -3,6 +3,9 @@ package com.example.client;
 import com.example.cultivation.BareHandMining;
 import com.example.cultivation.CultivationRealm;
 import com.example.network.*;
+import com.example.sense.DivineSenseFilter;
+import com.example.sense.client.DivineSenseRenderer;
+import com.example.sense.client.DivineSenseScanner;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import java.util.Collections;
@@ -43,11 +46,22 @@ public class WuxiaClient implements ClientModInitializer {
     private static int currentFilterMode = CultivationActionPayload.FILTER_ALL_ORES;
     private static String currentFilterQuery = "";
 
+    private static final DivineSenseFilter SENSE_FILTER = new DivineSenseFilter();
+    private static final DivineSenseScanner SENSE_SCANNER = new DivineSenseScanner();
+
     private static KeyBinding breakthroughKey, palmStrikeKey, infoKey, divineSenseKey, senseFilterKey, configKey;
     private static boolean wasJumpPressed = false;
 
     public static boolean isDivineSenseFullbright() {
         return senseTicksRemaining > 0 && senseFullbright;
+    }
+
+    public static DivineSenseFilter senseFilter() {
+        return SENSE_FILTER;
+    }
+
+    public static DivineSenseScanner senseScanner() {
+        return SENSE_SCANNER;
     }
 
     public static void setClientRealmOrdinal(int ordinal) {
@@ -95,16 +109,20 @@ public class WuxiaClient implements ClientModInitializer {
                                 .executes(ctx -> {
                                     currentFilterQuery = StringArgumentType.getString(ctx, "query").trim();
                                     currentFilterMode = CultivationActionPayload.FILTER_QUERY;
+                                    SENSE_FILTER.setSearchQuery(currentFilterQuery);
                                     ctx.getSource().sendFeedback(Text.literal(
                                             "Divine Sense filter set to Custom Query: \"" + currentFilterQuery + "\"")
                                             .formatted(Formatting.LIGHT_PURPLE));
                                     return 1;
                                 }))));
 
+        DivineSenseRenderer.register(SENSE_SCANNER);
+
         ClientTickEvents.END_CLIENT_TICK.register(c -> {
             if (c.player == null) {
                 senseTicksRemaining = 0;
                 senseEntries = Collections.emptyList();
+                DivineSenseRenderer.setEnabled(false);
                 return;
             }
 
@@ -114,6 +132,11 @@ public class WuxiaClient implements ClientModInitializer {
                     senseEntries = Collections.emptyList();
                     senseFullbright = false;
                 }
+            }
+
+            if (DivineSenseRenderer.isEnabled() && senseTicksRemaining <= 0 && c.world != null) {
+                int radius = 24 + clientRealmOrdinal * 6;
+                SENSE_SCANNER.tick(c.world, c.player.getEyePos(), radius, 10, SENSE_FILTER);
             }
 
             while (breakthroughKey.wasPressed()) {
@@ -127,6 +150,7 @@ public class WuxiaClient implements ClientModInitializer {
             }
             while (senseFilterKey.wasPressed()) {
                 currentFilterMode = (currentFilterMode + 1) % 4;
+                syncFilterModeToLocalFilter();
                 c.player.sendMessage(Text.literal("Divine Sense Mode: " + getFilterLabel())
                         .formatted(Formatting.GOLD), true);
             }
@@ -186,6 +210,24 @@ public class WuxiaClient implements ClientModInitializer {
             case CultivationActionPayload.FILTER_QUERY -> "Query: " + (currentFilterQuery.isEmpty() ? "<none>" : currentFilterQuery);
             default -> "All Ores";
         };
+    }
+
+    private static void syncFilterModeToLocalFilter() {
+        SENSE_FILTER.setSearchQuery(currentFilterQuery);
+        switch (currentFilterMode) {
+            case CultivationActionPayload.FILTER_VALUABLES -> {
+                SENSE_FILTER.setHighlightOrePreset(true);
+                SENSE_FILTER.setHighlightChestsAndSpawners(true);
+            }
+            case CultivationActionPayload.FILTER_CONTAINERS -> {
+                SENSE_FILTER.setHighlightOrePreset(false);
+                SENSE_FILTER.setHighlightChestsAndSpawners(true);
+            }
+            default -> {
+                SENSE_FILTER.setHighlightOrePreset(true);
+                SENSE_FILTER.setHighlightChestsAndSpawners(false);
+            }
+        }
     }
 
     private static void renderDivineSenseOutlines(WorldRenderContext context) {
