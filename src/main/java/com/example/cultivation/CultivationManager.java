@@ -347,7 +347,7 @@ public final class CultivationManager {
                 remaining -= take;
             }
         }
-        return true;
+        return remaining == 0;
     }
 
     public static void performQiPalmStrike(ServerPlayerEntity p) {
@@ -431,20 +431,35 @@ public final class CultivationManager {
         BlockPos origin = player.getBlockPos();
         BlockPos.Mutable pos = new BlockPos.Mutable();
 
-        for (int dx = -r; dx <= r; dx++) {
-            for (int dy = -r; dy <= r; dy++) {
-                for (int dz = -r; dz <= r; dz++) {
-                    pos.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
-                    if (!world.isChunkLoaded(pos)) {
-                        continue;
-                    }
-                    BlockState state = world.getBlockState(pos);
-                    if (state.isAir()) {
-                        continue;
-                    }
-                    DivineSenseResultPayload.Entry hit = evaluateBlock(world, pos, state, filterMode, query);
-                    if (hit != null) {
-                        matches.add(hit);
+        int minChunkX = (origin.getX() - r) >> 4;
+        int maxChunkX = (origin.getX() + r) >> 4;
+        int minChunkZ = (origin.getZ() - r) >> 4;
+        int maxChunkZ = (origin.getZ() + r) >> 4;
+
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                if (!world.getChunkManager().isChunkLoaded(cx, cz)) {
+                    continue;
+                }
+
+                int startX = Math.max(origin.getX() - r, cx << 4);
+                int endX = Math.min(origin.getX() + r, (cx << 4) + 15);
+                int startZ = Math.max(origin.getZ() - r, cz << 4);
+                int endZ = Math.min(origin.getZ() + r, (cz << 4) + 15);
+
+                for (int x = startX; x <= endX; x++) {
+                    for (int y = origin.getY() - r; y <= origin.getY() + r; y++) {
+                        for (int z = startZ; z <= endZ; z++) {
+                            pos.set(x, y, z);
+                            BlockState state = world.getBlockState(pos);
+                            if (state.isAir()) {
+                                continue;
+                            }
+                            DivineSenseResultPayload.Entry hit = evaluateBlock(world, pos, state, filterMode, query);
+                            if (hit != null) {
+                                matches.add(hit);
+                            }
+                        }
                     }
                 }
             }
