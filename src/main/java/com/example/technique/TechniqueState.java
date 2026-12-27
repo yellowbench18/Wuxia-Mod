@@ -46,6 +46,7 @@ public class TechniqueState {
     public NbtCompound toNbt() {
         NbtCompound tag = new NbtCompound();
         tag.putString("selected", selectedElement.name());
+
         NbtCompound xpTag = new NbtCompound();
         for (TechniqueElement el : TechniqueElement.values()) {
             int xp = getXp(el);
@@ -54,18 +55,41 @@ public class TechniqueState {
             }
         }
         tag.put("xp", xpTag);
+
+        NbtCompound cooldownTag = new NbtCompound();
+        for (TechniqueElement el : TechniqueElement.values()) {
+            int cd = getCooldown(el);
+            if (cd > 0) {
+                cooldownTag.putInt(el.name(), cd);
+            }
+        }
+        tag.put("cooldowns", cooldownTag);
+
         return tag;
     }
 
     public void fromNbt(NbtCompound tag) {
         if (tag == null) return;
         selectedElement = TechniqueElement.fromName(tag.getString("selected"));
+
         xpByElement.clear();
         if (tag.contains("xp")) {
             NbtCompound xpTag = tag.getCompound("xp");
             for (String key : xpTag.getKeys()) {
                 TechniqueElement el = TechniqueElement.fromName(key);
                 xpByElement.put(el, Math.max(0, xpTag.getInt(key)));
+            }
+        }
+
+        cooldowns.clear();
+        if (tag.contains("cooldowns")) {
+            NbtCompound cooldownTag = tag.getCompound("cooldowns");
+            for (String key : cooldownTag.getKeys()) {
+                TechniqueElement el = TechniqueElement.fromName(key);
+                int cd = Math.max(0, cooldownTag.getInt(key));
+                if (cd > 0) {
+                    cooldowns.put(el, cd);
+                }
             }
         }
     }

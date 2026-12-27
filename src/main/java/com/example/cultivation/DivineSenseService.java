@@ -7,6 +7,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.entity.BlockEntity;
@@ -26,7 +29,22 @@ import net.minecraft.util.math.Box;
 import net.minecraft.world.chunk.WorldChunk;
 
 public final class DivineSenseService {
+    private record BlockScanHit(DivineSenseResultPayload.Entry entry, boolean usedInventoryLookup) {}
+
+    private static final int MAX_MATCHES = 256;
+    private static final int MAX_SCANNED_BLOCKS_PER_CAST = 120_000;
+    private static final int MAX_QUERY_INVENTORY_LOOKUPS = 64;
+    private static final long MIN_SCAN_INTERVAL_MS = 1_500L;
+
+    private static final Map<UUID, Long> LAST_SCAN_MS = new ConcurrentHashMap<>();
+
     private DivineSenseService() {}
+
+    public static void clearPlayerState(UUID playerId) {
+        if (playerId != null) {
+            LAST_SCAN_MS.remove(playerId);
+        }
+    }
 
     public static void scan(ServerPlayerEntity player, int filterMode, String rawQuery) {
         PlayerCultivationState s = CultivationManager.get(player);
@@ -36,6 +54,13 @@ public final class DivineSenseService {
         }
         if (s.senseCooldownTicks > 0) {
             player.sendMessage(Text.literal("Divine Sense is on cooldown."), true);
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        Long lastScan = LAST_SCAN_MS.get(player.getUuid());
+        if (lastScan != null && (now - lastScan) < MIN_SCAN_INTERVAL_MS) {
+            player.sendMessage(Text.literal("Divine Sense is stabilizing; try again shortly."), true);
             return;
         }
 
@@ -60,6 +85,8 @@ public final class DivineSenseService {
             player.sendMessage(Text.literal("Not enough Qi for Divine Sense (" + (int) cost + " needed)."), true);
             return;
         }
+
+        LAST_SCAN_MS.put(player.getUuid(), now);
 
         int duration = WuxiaConfig.get().senseDurationTicks;
         s.qi -= cost;
@@ -88,6 +115,11 @@ public final class DivineSenseService {
         int minY = Math.max(world.getBottomY(), origin.getY() - r);
         int maxY = Math.min(world.getTopY() - 1, origin.getY() + r);
 
+        int scannedBlocks = 0;
+        int queryInventoryLookups = 0;
+        boolean budgetExhausted = false;
+
+        outer:
         for (int cx = minChunkX; cx <= maxChunkX; cx++) {
             for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
                 WorldChunk chunk = world.getChunkManager().getWorldChunk(cx, cz, false);
@@ -104,6 +136,10 @@ public final class DivineSenseService {
                             }
                             String name = be.getCachedState().getBlock().getName().getString() + " (" + nonEmpty + " stacks)";
                             matches.add(new DivineSenseResultPayload.Entry(be.getPos().toImmutable(), 0xFFA500, name));
+                            if (matches.size() >= MAX_MATCHES * 2) {
+                                budgetExhausted = true;
+                                break outer;
+                            }
                         }
                     }
                     continue;
@@ -125,6 +161,10 @@ public final class DivineSenseService {
                         }
 
                         for (int y = minY; y <= maxY; y++) {
+                            if (++scannedBlocks > MAX_SCANNED_BLOCKS_PER_CAST) {
+                                budgetExhausted = true;
+                                break outer;
+                            }
                             double dy = y - origin.getY();
                             if (horizontalSq + dy * dy > radiusSq) {
                                 continue;
@@ -134,9 +174,19 @@ public final class DivineSenseService {
                             if (state.isAir()) {
                                 continue;
                             }
-                            DivineSenseResultPayload.Entry hit = evaluateBlock(world, pos, state, filterMode, query);
+
+                            boolean allowInventoryLookup = queryInventoryLookups < MAX_QUERY_INVENTORY_LOOKUPS;
+                            BlockScanHit hit = evaluateBlock(
+                                    chunk, pos, state, filterMode, query, allowInventoryLookup);
                             if (hit != null) {
-                                matches.add(hit);
+                                if (hit.usedInventoryLookup()) {
+                                    queryInventoryLookups++;
+                                }
+                                matches.add(hit.entry());
+                                if (matches.size() >= MAX_MATCHES * 2) {
+                                    budgetExhausted = true;
+                                    break outer;
+                                }
                             }
                         }
                     }
@@ -145,29 +195,37 @@ public final class DivineSenseService {
         }
 
         matches.sort(Comparator.comparingDouble(e -> e.pos().getSquaredDistance(origin)));
-        if (matches.size() > 256) {
-            matches = new ArrayList<>(matches.subList(0, 256));
+        if (matches.size() > MAX_MATCHES) {
+            matches = new ArrayList<>(matches.subList(0, MAX_MATCHES));
         }
 
         ServerPlayNetworking.send(player, new DivineSenseResultPayload(duration, true, matches));
 
+        String suffix = budgetExhausted ? " (capped)" : "";
         player.sendMessage(Text.literal(
-                "Divine Sense (" + (int) radius + "m): " + entities.size() + " entities, " + matches.size() + " targets detected."), true);
+                "Divine Sense (" + (int) radius + "m): " + entities.size() + " entities, "
+                        + matches.size() + " targets detected" + suffix + "."), true);
         CultivationManager.markDirty(player);
         CultivationManager.sync(player);
     }
 
-    private static DivineSenseResultPayload.Entry evaluateBlock(
-            ServerWorld world, BlockPos pos, BlockState state, int filterMode, String query) {
+    private static BlockScanHit evaluateBlock(
+            WorldChunk chunk,
+            BlockPos pos,
+            BlockState state,
+            int filterMode,
+            String query,
+            boolean allowInventoryLookup) {
         if (filterMode == CultivationActionPayload.FILTER_CONTAINERS) {
-            BlockEntity be = world.getBlockEntity(pos);
+            BlockEntity be = chunk.getBlockEntity(pos);
             if (be instanceof Inventory inv) {
                 int nonEmpty = 0;
                 for (int i = 0; i < inv.size(); i++) {
                     if (!inv.getStack(i).isEmpty()) nonEmpty++;
                 }
                 String name = state.getBlock().getName().getString() + " (" + nonEmpty + " stacks)";
-                return new DivineSenseResultPayload.Entry(pos.toImmutable(), 0xFFA500, name);
+                return new BlockScanHit(
+                        new DivineSenseResultPayload.Entry(pos.toImmutable(), 0xFFA500, name), false);
             }
             return null;
         }
@@ -177,19 +235,27 @@ public final class DivineSenseService {
 
             Identifier blockId = Registries.BLOCK.getId(state.getBlock());
             if (blockId.toString().contains(query)) {
-                return new DivineSenseResultPayload.Entry(
-                        pos.toImmutable(), 0x00FFAA, state.getBlock().getName().getString());
+                return new BlockScanHit(
+                        new DivineSenseResultPayload.Entry(
+                                pos.toImmutable(), 0x00FFAA, state.getBlock().getName().getString()),
+                        false);
             }
 
-            BlockEntity be = world.getBlockEntity(pos);
+            if (!allowInventoryLookup) {
+                return null;
+            }
+
+            BlockEntity be = chunk.getBlockEntity(pos);
             if (be instanceof Inventory inv) {
                 for (int i = 0; i < inv.size(); i++) {
                     ItemStack stack = inv.getStack(i);
                     if (!stack.isEmpty()) {
                         Identifier itemId = Registries.ITEM.getId(stack.getItem());
                         if (itemId.toString().contains(query)) {
-                            return new DivineSenseResultPayload.Entry(
-                                    pos.toImmutable(), 0xFF55FF, "Container: " + stack.getName().getString());
+                            return new BlockScanHit(
+                                    new DivineSenseResultPayload.Entry(
+                                            pos.toImmutable(), 0xFF55FF, "Container: " + stack.getName().getString()),
+                                    true);
                         }
                     }
                 }
@@ -199,8 +265,10 @@ public final class DivineSenseService {
 
         int color = getOreColor(state, filterMode == CultivationActionPayload.FILTER_VALUABLES);
         if (color != 0) {
-            return new DivineSenseResultPayload.Entry(
-                    pos.toImmutable(), color, state.getBlock().getName().getString());
+            return new BlockScanHit(
+                    new DivineSenseResultPayload.Entry(
+                            pos.toImmutable(), color, state.getBlock().getName().getString()),
+                    false);
         }
         return null;
     }

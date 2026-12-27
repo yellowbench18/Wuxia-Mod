@@ -5,6 +5,10 @@ import net.minecraft.nbt.NbtCompound;
 import net.minecraft.util.math.random.Random;
 
 public class PlayerCultivationState {
+    private static final int MAX_COOLDOWN_TICKS = 72_000; // 1 hour cap against corrupted saves
+    private static final int MAX_PROGRESS = 1_000_000;
+    private static final int MAX_ASCENSION_QUESTS = 10_000;
+
     // Existing fields (kept compatible with current HUD, flight, and cooldown logic)
     public CultivationRealm realm = CultivationRealm.MORTAL;
     public float qi = 100f;
@@ -103,23 +107,23 @@ public class PlayerCultivationState {
     public NbtCompound toNbt() {
         NbtCompound nbt = new NbtCompound();
         nbt.putString("Realm", realm.name());
-        nbt.putFloat("Qi", qi);
-        nbt.putInt("Progress", progress);
-        nbt.putInt("PalmCooldown", palmCooldownTicks);
-        nbt.putInt("SenseCooldown", senseCooldownTicks);
+        nbt.putFloat("Qi", Float.isFinite(qi) ? Math.max(0f, Math.min(realm.maxQi, qi)) : 0f);
+        nbt.putInt("Progress", clampInt(progress, 0, MAX_PROGRESS));
+        nbt.putInt("PalmCooldown", clampInt(palmCooldownTicks, 0, MAX_COOLDOWN_TICKS));
+        nbt.putInt("SenseCooldown", clampInt(senseCooldownTicks, 0, MAX_COOLDOWN_TICKS));
         nbt.putBoolean("AirJumpUsed", airJumpUsed);
-        nbt.putInt("AscensionQuests", ascensionQuestsCompleted);
+        nbt.putInt("AscensionQuests", clampInt(ascensionQuestsCompleted, 0, MAX_ASCENSION_QUESTS));
 
-        nbt.putInt("MinorStage", minorStage);
+        nbt.putInt("MinorStage", MinorStageHelper.clampStage(minorStage));
         nbt.putBoolean("BreakthroughReady", breakthroughReady);
 
         nbt.putBoolean("JoinedBefore", joinedBefore);
         nbt.putBoolean("CrippledMeridians", crippledMeridians);
-        nbt.putInt("CombatTrialKills", combatTrialKills);
+        nbt.putInt("CombatTrialKills", Math.max(0, combatTrialKills));
 
         nbt.putBoolean("InnateInitialized", innateInitialized);
         nbt.putString("SpiritualRoot", spiritualRoot.name());
-        nbt.putInt("RootPurity", rootPurity);
+        nbt.putInt("RootPurity", clampInt(rootPurity, 1, 100));
         nbt.putString("InnateBody", innateBody.name());
 
         nbt.put("Techniques", techniqueState.toNbt());
@@ -135,12 +139,30 @@ public class PlayerCultivationState {
                 this.realm = CultivationRealm.MORTAL;
             }
         }
-        this.qi = nbt.getFloat("Qi");
-        this.progress = nbt.getInt("Progress");
-        this.palmCooldownTicks = nbt.getInt("PalmCooldown");
-        this.senseCooldownTicks = nbt.getInt("SenseCooldown");
+        if (this.realm == null) {
+            this.realm = CultivationRealm.MORTAL;
+        }
+
+        float loadedQi = nbt.contains("Qi") ? nbt.getFloat("Qi") : this.realm.maxQi;
+        this.qi = Float.isFinite(loadedQi)
+                ? clampFloat(loadedQi, 0f, Math.max(0f, this.realm.maxQi))
+                : 0f;
+
+        int maxProg = Math.max(this.realm.requiredProgress, MAX_PROGRESS);
+        this.progress = nbt.contains("Progress")
+                ? clampInt(nbt.getInt("Progress"), 0, maxProg)
+                : 0;
+
+        this.palmCooldownTicks = nbt.contains("PalmCooldown")
+                ? clampInt(nbt.getInt("PalmCooldown"), 0, MAX_COOLDOWN_TICKS)
+                : 0;
+        this.senseCooldownTicks = nbt.contains("SenseCooldown")
+                ? clampInt(nbt.getInt("SenseCooldown"), 0, MAX_COOLDOWN_TICKS)
+                : 0;
         this.airJumpUsed = nbt.getBoolean("AirJumpUsed");
-        this.ascensionQuestsCompleted = nbt.getInt("AscensionQuests");
+        this.ascensionQuestsCompleted = nbt.contains("AscensionQuests")
+                ? clampInt(nbt.getInt("AscensionQuests"), 0, MAX_ASCENSION_QUESTS)
+                : 0;
 
         this.minorStage = nbt.contains("MinorStage")
                 ? MinorStageHelper.clampStage(nbt.getInt("MinorStage"))
@@ -149,15 +171,27 @@ public class PlayerCultivationState {
 
         this.joinedBefore = nbt.getBoolean("JoinedBefore");
         this.crippledMeridians = nbt.getBoolean("CrippledMeridians");
-        this.combatTrialKills = Math.max(0, nbt.getInt("CombatTrialKills"));
+        this.combatTrialKills = nbt.contains("CombatTrialKills")
+                ? Math.max(0, nbt.getInt("CombatTrialKills"))
+                : 0;
 
         this.innateInitialized = nbt.getBoolean("InnateInitialized");
         this.spiritualRoot = SpiritualRoot.fromName(nbt.getString("SpiritualRoot"));
-        this.rootPurity = nbt.contains("RootPurity") ? Math.max(1, Math.min(100, nbt.getInt("RootPurity"))) : 50;
+        this.rootPurity = nbt.contains("RootPurity")
+                ? clampInt(nbt.getInt("RootPurity"), 1, 100)
+                : 50;
         this.innateBody = InnateBody.fromName(nbt.getString("InnateBody"));
 
         if (nbt.contains("Techniques")) {
             this.techniqueState.fromNbt(nbt.getCompound("Techniques"));
         }
+    }
+
+    private static int clampInt(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static float clampFloat(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
     }
 }

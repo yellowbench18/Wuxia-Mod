@@ -2,9 +2,11 @@ package com.example.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import net.fabricmc.loader.api.FabricLoader;
 
 public class WuxiaConfig {
@@ -52,13 +54,16 @@ public class WuxiaConfig {
     public static WuxiaConfig load() {
         if (Files.exists(PATH)) {
             try {
-                WuxiaConfig loaded = GSON.fromJson(Files.readString(PATH), WuxiaConfig.class);
+                String raw = Files.readString(PATH);
+                WuxiaConfig loaded = GSON.fromJson(raw, WuxiaConfig.class);
                 if (loaded != null) {
                     loaded.clamp();
                     INSTANCE = loaded;
                     return INSTANCE;
                 }
-            } catch (IOException ignored) {}
+            } catch (IOException | JsonParseException ex) {
+                backupCorruptConfig();
+            }
         }
         WuxiaConfig fresh = new WuxiaConfig();
         fresh.save();
@@ -66,25 +71,55 @@ public class WuxiaConfig {
         return fresh;
     }
 
-    public void clamp() {
-        palmCooldownTicks = Math.max(0, Math.min(1200, palmCooldownTicks));           // 0s - 60s
-        senseCooldownTicks = Math.max(0, Math.min(2400, senseCooldownTicks));         // 0s - 120s
-        senseDurationTicks = Math.max(20, Math.min(1200, senseDurationTicks));        // 1s - 60s
-        baseQiRegenPerSecond = Math.max(0f, Math.min(200f, baseQiRegenPerSecond));
-        flightQiCostPerTick = Math.max(0f, Math.min(100f, flightQiCostPerTick));
-        ascensionQuestsRequired = Math.max(0, Math.min(50, ascensionQuestsRequired));
+    private static void backupCorruptConfig() {
+        try {
+            Path backup = PATH.resolveSibling("wuxia.json.corrupt");
+            Files.move(PATH, backup, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException ignored) {}
+    }
 
-        settlementSearchRadiusChunks = Math.max(16, Math.min(512, settlementSearchRadiusChunks));
+    public void clamp() {
+        WuxiaConfig defaults = new WuxiaConfig();
+
+        palmCooldownTicks = clampInt(palmCooldownTicks, 0, 1200, defaults.palmCooldownTicks);
+        senseCooldownTicks = clampInt(senseCooldownTicks, 0, 2400, defaults.senseCooldownTicks);
+        senseDurationTicks = clampInt(senseDurationTicks, 20, 1200, defaults.senseDurationTicks);
+        baseQiRegenPerSecond = clampFloat(baseQiRegenPerSecond, 0f, 200f, defaults.baseQiRegenPerSecond);
+        flightQiCostPerTick = clampFloat(flightQiCostPerTick, 0f, 100f, defaults.flightQiCostPerTick);
+        ascensionQuestsRequired = clampInt(ascensionQuestsRequired, 0, 50, defaults.ascensionQuestsRequired);
+
+        settlementSearchRadiusChunks = clampInt(
+                settlementSearchRadiusChunks, 16, 512, defaults.settlementSearchRadiusChunks);
         if (settlementSpawnMode == null) {
-            settlementSpawnMode = SettlementSpawnMode.VILLAGE;
+            settlementSpawnMode = defaults.settlementSpawnMode;
         }
         if (futureTownsModId == null || futureTownsModId.isBlank()) {
-            futureTownsModId = "yangs_towers_and_towns";
+            futureTownsModId = defaults.futureTownsModId;
         }
 
-        mobMinorBoostChance = Math.max(0.0, Math.min(1.0, mobMinorBoostChance));
-        mobMajorBreakthroughChance = Math.max(0.0, Math.min(1.0, mobMajorBreakthroughChance));
-        forcedBreakthroughBaseChance = Math.max(0.0, Math.min(1.0, forcedBreakthroughBaseChance));
+        mobMinorBoostChance = clampDouble(mobMinorBoostChance, 0.0, 1.0, defaults.mobMinorBoostChance);
+        mobMajorBreakthroughChance = clampDouble(
+                mobMajorBreakthroughChance, 0.0, 1.0, defaults.mobMajorBreakthroughChance);
+        forcedBreakthroughBaseChance = clampDouble(
+                forcedBreakthroughBaseChance, 0.0, 1.0, defaults.forcedBreakthroughBaseChance);
+    }
+
+    private static int clampInt(int value, int min, int max, int fallback) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static float clampFloat(float value, float min, float max, float fallback) {
+        if (!Float.isFinite(value)) {
+            return fallback;
+        }
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static double clampDouble(double value, double min, double max, double fallback) {
+        if (!Double.isFinite(value)) {
+            return fallback;
+        }
+        return Math.max(min, Math.min(max, value));
     }
 
     public void save() {

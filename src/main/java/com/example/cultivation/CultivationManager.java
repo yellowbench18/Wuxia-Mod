@@ -18,6 +18,8 @@ import net.minecraft.util.Formatting;
 public final class CultivationManager {
     private record SyncSnapshot(int realmOrdinal, float qi, int progress) {}
 
+    private static final int COOLDOWN_DIRTY_INTERVAL_TICKS = 100;
+
     private static final Map<MinecraftServer, CultivationSavedData> DATA_CACHE =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<UUID, SyncSnapshot> LAST_SYNCED = new ConcurrentHashMap<>();
@@ -103,8 +105,16 @@ public final class CultivationManager {
         PlayerCultivationState s = get(p);
         WuxiaConfig cfg = WuxiaConfig.get();
 
+        int prevPalmCooldown = s.palmCooldownTicks;
+        int prevSenseCooldown = s.senseCooldownTicks;
         if (s.palmCooldownTicks > 0) s.palmCooldownTicks--;
         if (s.senseCooldownTicks > 0) s.senseCooldownTicks--;
+
+        boolean cooldownChanged = s.palmCooldownTicks != prevPalmCooldown
+                || s.senseCooldownTicks != prevSenseCooldown;
+        boolean cooldownFinished = (prevPalmCooldown > 0 && s.palmCooldownTicks == 0)
+                || (prevSenseCooldown > 0 && s.senseCooldownTicks == 0);
+
         TechniqueManager.tick(p);
         CultivationAttributeService.tickEffectResistance(p, s.realm);
 
@@ -114,7 +124,7 @@ public final class CultivationManager {
 
         float prevQi = s.qi;
         int prevProg = s.progress;
-        boolean stateChanged = false;
+        boolean stateChanged = cooldownFinished;
 
         float regenMult = s.getEffectiveQiRegenMultiplier();
 
@@ -190,7 +200,8 @@ public final class CultivationManager {
         }
 
         boolean mutated = (s.qi != prevQi || s.progress != prevProg);
-        if (stateChanged || (mutated && p.age % 5 == 0)) {
+        boolean periodicCooldownDirty = cooldownChanged && (p.age % COOLDOWN_DIRTY_INTERVAL_TICKS == 0);
+        if (stateChanged || periodicCooldownDirty || (mutated && p.age % 5 == 0)) {
             markDirty(p);
         }
         if (stateChanged || (p.age % 5 == 0 && hasSyncDelta(p.getUuid(), s))) {
