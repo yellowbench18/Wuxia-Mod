@@ -1,3 +1,4 @@
+[README-Wuxia-Mod-v1.0.md](https://github.com/user-attachments/files/36891125/README-Wuxia-Mod-v1.0.md)
 # Wuxia Cultivation
 
 ## Setup
