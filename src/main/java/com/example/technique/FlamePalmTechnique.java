@@ -1,31 +1,31 @@
 package com.example.technique;
 
 import com.example.cultivation.PlayerCultivationState;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.particle.ParticleEffect;
+import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 
-public final class FlamePalmTechnique implements ElementalTechnique {
+final class FlamePalmTechnique extends AbstractPalmTechnique {
     @Override
     public TechniqueElement element() {
-        return TechniqueElement.FIRE; // Adjust to your enum constant name
+        return TechniqueElement.FIRE;
     }
 
     @Override
-    public float qiCost(PlayerCultivationState state) {
-        return 25f + state.realm.ordinal() * 10f;
+    protected ParticleEffect particle() {
+        return ParticleTypes.FLAME;
     }
 
     @Override
-    public int cooldownTicks() {
-        return 40;
-    }
-
-    @Override
-    public boolean cast(
-            ServerPlayerEntity player,
-            PlayerCultivationState cultivation,
-            TechniqueState tech,
-            boolean allowDestruction) {
-        // Move your Fire spell raycast/AOE/block-grief guard here
-        return false;
+    protected void onTargetHit(
+            ServerPlayerEntity caster,
+            ServerWorld world,
+            PlayerCultivationState cult,
+            ProficiencyTier tier,
+            LivingEntity target,
+            float damage) {
+        target.setOnFireFor(2 + tier.ordinal());
     }
 }

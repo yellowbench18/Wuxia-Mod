@@ -12,7 +12,7 @@ public final class TechniqueManager {
     private static final Map<TechniqueElement, TechniqueStrategy> STRATEGIES = new EnumMap<>(TechniqueElement.class);
 
     static {
-        register(new FirePalmTechnique());
+        register(new FlamePalmTechnique());
         register(new LightningPalmTechnique());
         register(new WaterPalmTechnique());
         register(new WoodPalmTechnique());
