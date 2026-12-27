@@ -17,6 +17,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.*;
 import net.minecraft.entity.Entity;
@@ -56,6 +57,12 @@ public class WuxiaCultivation implements ModInitializer {
             CultivationManager.sync(h.player);
             CultivationManager.sendRealmInfo(h.player, false);
         });
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                CultivationManager.clearPlayerSyncCache(handler.player.getUuid()));
+
+        ServerLifecycleEvents.SERVER_STOPPED.register(
+                CultivationManager::clearServerCache);
 
         // Assign cultivation realm, stage, HP scaling, and nameplate tag to spawned mobs
         ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {

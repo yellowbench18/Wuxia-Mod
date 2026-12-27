@@ -3,16 +3,42 @@ package com.example.cultivation;
 import com.example.config.WuxiaConfig;
 import com.example.network.CultivationSyncPayload;
 import com.example.technique.TechniqueManager;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
 public final class CultivationManager {
+    private record SyncSnapshot(int realmOrdinal, float qi, int progress) {}
+
+    private static final Map<MinecraftServer, CultivationSavedData> DATA_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<UUID, SyncSnapshot> LAST_SYNCED = new ConcurrentHashMap<>();
+
     private CultivationManager() {}
 
     private static CultivationSavedData data(ServerPlayerEntity p) {
-        return CultivationSavedData.getServerState(p.getServer());
+        MinecraftServer server = Objects.requireNonNull(p.getServer(), "ServerPlayerEntity must have a server");
+        return DATA_CACHE.computeIfAbsent(server, CultivationSavedData::getServerState);
+    }
+
+    public static void clearServerCache(MinecraftServer server) {
+        if (server != null) {
+            DATA_CACHE.remove(server);
+        }
+    }
+
+    public static void clearPlayerSyncCache(UUID playerId) {
+        if (playerId != null) {
+            LAST_SYNCED.remove(playerId);
+        }
     }
 
     public static PlayerCultivationState get(ServerPlayerEntity p) {
@@ -25,8 +51,21 @@ public final class CultivationManager {
 
     public static void sync(ServerPlayerEntity p) {
         PlayerCultivationState s = get(p);
+        int realmOrdinal = s.realm.ordinal();
+        LAST_SYNCED.put(p.getUuid(), new SyncSnapshot(realmOrdinal, s.qi, s.progress));
         ServerPlayNetworking.send(p, new CultivationSyncPayload(
-                s.realm.ordinal(), s.qi, s.realm.maxQi, s.progress, s.realm.requiredProgress));
+                realmOrdinal, s.qi, s.realm.maxQi, s.progress, s.realm.requiredProgress));
+    }
+
+    private static boolean hasSyncDelta(UUID playerId, PlayerCultivationState s) {
+        SyncSnapshot prev = LAST_SYNCED.get(playerId);
+        if (prev == null) {
+            return true;
+        }
+        int realmOrdinal = s.realm.ordinal();
+        return prev.realmOrdinal() != realmOrdinal
+                || prev.progress() != s.progress
+                || Math.abs(prev.qi() - s.qi) >= 0.05f;
     }
 
     public static void sendRealmInfo(ServerPlayerEntity p, boolean headerBreakthrough) {
@@ -150,8 +189,11 @@ public final class CultivationManager {
             }
         }
 
-        if (stateChanged || (p.age % 5 == 0 && (s.qi != prevQi || s.progress != prevProg))) {
+        boolean mutated = (s.qi != prevQi || s.progress != prevProg);
+        if (stateChanged || (mutated && p.age % 5 == 0)) {
             markDirty(p);
+        }
+        if (stateChanged || (p.age % 5 == 0 && hasSyncDelta(p.getUuid(), s))) {
             sync(p);
         }
     }
