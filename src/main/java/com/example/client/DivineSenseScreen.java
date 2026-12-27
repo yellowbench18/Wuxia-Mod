@@ -49,12 +49,17 @@ public final class DivineSenseScreen extends Screen {
         });
         addDrawableChild(searchBox);
 
+        addDrawableChild(ButtonWidget.builder(Text.literal("Use Query"), btn -> {
+            WuxiaClient.setCustomSenseQuery(searchBox.getText());
+            close();
+        }).dimensions(left + 244, top, 76, 20).build());
+
         addDrawableChild(ButtonWidget.builder(Text.literal("Tab: Blocks"), btn -> {
             tab = tab == Tab.BLOCKS ? Tab.ENTITIES : Tab.BLOCKS;
             btn.setMessage(Text.literal(tab == Tab.BLOCKS ? "Tab: Blocks" : "Tab: Entities"));
             scrollOffset = 0;
             refreshResults();
-        }).dimensions(left + 248, top, 100, 20).build());
+        }).dimensions(left + 324, top, 96, 20).build());
 
         int toggleY = top + 26;
         addDrawableChild(toggleButton(left, toggleY, 92, "Raiders", filter.highlightRaiders(),

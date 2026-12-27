@@ -19,6 +19,7 @@ import net.minecraft.util.math.Box;
 
 public final class DivineSenseManager {
     private static final int MAX_BLOCK_ENTRIES = 256;
+    private static final int MAX_LAVA_ENTRIES = 64;
     private static final int MAX_ENTITY_ENTRIES = 64;
 
     private DivineSenseManager() {}
@@ -40,37 +41,64 @@ public final class DivineSenseManager {
         BlockPos.Mutable cursor = new BlockPos.Mutable();
         List<DivineSenseResultPayload.Entry> entries = new ArrayList<>();
 
-        // 1. Blocks (ores, containers, custom query, and toggleable lava)
-        if (filterMode != CultivationActionPayload.FILTER_CONTAINERS || filter.showLava()) {
-            List<BlockCandidate> candidates = new ArrayList<>();
-            for (int dx = -radius; dx <= radius; dx++) {
-                for (int dy = -radius; dy <= radius; dy++) {
-                    for (int dz = -radius; dz <= radius; dz++) {
-                        if (dx * dx + dy * dy + dz * dz > rSq) continue;
-                        cursor.set(center.getX() + dx, center.getY() + dy, center.getZ() + dz);
-                        BlockState state = world.getBlockState(cursor);
-                        if (state.isAir()) continue;
+        // 1. Blocks: keep exact BlockPos, prioritize non-lava targets over lava budget
+        List<BlockCandidate> targetCandidates = new ArrayList<>();
+        List<BlockCandidate> lavaCandidates = new ArrayList<>();
 
-                        Identifier id = DivineSenseFilter.blockId(state.getBlock());
-                        int color = classifyBlockColor(state, id, filterMode, query, filter);
-                        if (color != 0) {
-                            candidates.add(new BlockCandidate(cursor.toImmutable(), color, state.getBlock() == Blocks.LAVA));
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dy = -radius; dy <= radius; dy++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (dx * dx + dy * dy + dz * dz > rSq) continue;
+                    cursor.set(center.getX() + dx, center.getY() + dy, center.getZ() + dz);
+                    BlockState state = world.getBlockState(cursor);
+                    if (state.isAir()) continue;
+
+                    Identifier id = DivineSenseFilter.blockId(state.getBlock());
+                    boolean isLava = state.getBlock() == Blocks.LAVA || id.getPath().contains("lava");
+                    if (isLava) {
+                        if (filter.showLava()) {
+                            lavaCandidates.add(new BlockCandidate(cursor.toImmutable(), 0xFF5500, true));
                         }
+                        continue;
+                    }
+
+                    int color = classifyBlockColor(state, id, filterMode, query, filter);
+                    if (color != 0) {
+                        targetCandidates.add(new BlockCandidate(cursor.toImmutable(), color, false));
                     }
                 }
             }
+        }
 
-            candidates.sort(Comparator.comparingDouble(c -> c.pos.getSquaredDistance(center)));
-            int added = 0;
-            for (BlockCandidate c : candidates) {
-                if (added >= MAX_BLOCK_ENTRIES) break;
-                String label = c.isLava ? "lava" : "block";
-                entries.add(new DivineSenseResultPayload.Entry(c.pos, c.colorRgb, label));
-                added++;
+        targetCandidates.sort(Comparator.comparingDouble(c -> c.pos.getSquaredDistance(center)));
+        lavaCandidates.sort(Comparator.comparingDouble(c -> c.pos.getSquaredDistance(center)));
+
+        int lavaBudget = filter.showLava() ? Math.min(MAX_LAVA_ENTRIES, lavaCandidates.size()) : 0;
+        int targetLimit = Math.max(0, MAX_BLOCK_ENTRIES - lavaBudget);
+
+        int addedTargets = 0;
+        for (BlockCandidate c : targetCandidates) {
+            if (addedTargets >= targetLimit) break;
+            entries.add(new DivineSenseResultPayload.Entry(c.pos, c.colorRgb, "block"));
+            addedTargets++;
+        }
+
+        // Fill any unused block slots with extra targets before adding lava
+        if (addedTargets < MAX_BLOCK_ENTRIES && targetCandidates.size() > addedTargets) {
+            for (int i = addedTargets; i < targetCandidates.size() && entries.size() < MAX_BLOCK_ENTRIES; i++) {
+                BlockCandidate c = targetCandidates.get(i);
+                entries.add(new DivineSenseResultPayload.Entry(c.pos, c.colorRgb, "block"));
             }
         }
 
-        // 2. Raid stragglers & living entities (projected to their bounding box block pos for payload compatibility)
+        int addedLava = 0;
+        for (BlockCandidate c : lavaCandidates) {
+            if (addedLava >= MAX_LAVA_ENTRIES || entries.size() >= MAX_BLOCK_ENTRIES + MAX_LAVA_ENTRIES) break;
+            entries.add(new DivineSenseResultPayload.Entry(c.pos, c.colorRgb, "lava"));
+            addedLava++;
+        }
+
+        // 2. Raid stragglers & living entities
         if (filter.highlightRaiders() || filter.highlightAllEntities() || !filter.selectedEntities().isEmpty()) {
             Box area = new Box(center).expand(radius);
             List<LivingEntity> entities = world.getEntitiesByClass(
@@ -98,18 +126,13 @@ public final class DivineSenseManager {
 
     private static int classifyBlockColor(
             BlockState state, Identifier id, int filterMode, String query, DivineSenseFilter filter) {
-        boolean isLava = state.getBlock() == Blocks.LAVA || id.getPath().contains("lava");
-        if (isLava) {
-            return filter.showLava() ? 0xFF5500 : 0;
+        if (filter.selectedBlocks().contains(id)) {
+            return 0x22D3EE;
         }
 
         String normalizedQuery = query == null ? "" : query.trim().toLowerCase();
         if (filterMode == CultivationActionPayload.FILTER_QUERY && !normalizedQuery.isEmpty()) {
             return id.toString().toLowerCase().contains(normalizedQuery) ? 0xC084FC : 0;
-        }
-
-        if (filter.selectedBlocks().contains(id)) {
-            return 0x22D3EE;
         }
 
         return switch (filterMode) {

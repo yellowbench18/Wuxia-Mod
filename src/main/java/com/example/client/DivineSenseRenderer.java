@@ -1,5 +1,6 @@
 package com.example.sense.client;
 
+import com.example.client.WuxiaClient;
 import com.example.sense.client.DivineSenseScanner.BlockHit;
 import com.example.sense.client.DivineSenseScanner.BlockKind;
 import com.example.sense.client.DivineSenseScanner.EntityHit;
@@ -21,6 +22,7 @@ import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 
 public final class DivineSenseRenderer {
+    private static final double CENTER_PIP_HALF_EXTENT = 0.14;
     private static boolean enabled = false;
 
     private DivineSenseRenderer() {}
@@ -34,7 +36,7 @@ public final class DivineSenseRenderer {
     }
 
     public static void register(DivineSenseScanner scanner) {
-        WorldRenderEvents.AFTER_TRANSLUCENT.register(ctx -> render(ctx, scanner));
+        WorldRenderEvents.LAST.register(ctx -> render(ctx, scanner));
     }
 
     private static void render(WorldRenderContext ctx, DivineSenseScanner scanner) {
@@ -42,7 +44,8 @@ public final class DivineSenseRenderer {
             return;
         }
         DivineSenseScanner.ScanSnapshot snapshot = scanner.latest();
-        if (snapshot.blocks().isEmpty() && snapshot.entities().isEmpty()) {
+        boolean serverSenseActive = WuxiaClient.hasActiveServerSense();
+        if ((serverSenseActive || snapshot.blocks().isEmpty()) && snapshot.entities().isEmpty()) {
             return;
         }
 
@@ -58,60 +61,75 @@ public final class DivineSenseRenderer {
         RenderSystem.disableCull();
         RenderSystem.setShader(GameRenderer::getPositionColorProgram);
 
-        matrices.push();
-        matrices.translate(-cam.x, -cam.y, -cam.z);
-        Matrix4f matrix = matrices.peek().getPositionMatrix();
+        try {
+            matrices.push();
+            matrices.translate(-cam.x, -cam.y, -cam.z);
+            Matrix4f matrix = matrices.peek().getPositionMatrix();
 
-        Tessellator tessellator = Tessellator.getInstance();
+            Tessellator tessellator = Tessellator.getInstance();
 
-        // 1. Translucent block faces
-        BufferBuilder quads = tessellator.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
-        for (BlockHit hit : snapshot.blocks()) {
-            Rgba color = blockColor(hit.kind(), 0.22f);
-            Box box = new Box(hit.pos()).expand(0.002);
-            putBoxFaces(quads, matrix, box, color.r, color.g, color.b, color.a);
+            // 1. Translucent block faces (skipped while server scan is active to avoid double-drawing)
+            if (!serverSenseActive && !snapshot.blocks().isEmpty()) {
+                BufferBuilder quads = tessellator.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+                for (BlockHit hit : snapshot.blocks()) {
+                    Rgba color = blockColor(hit.kind(), 0.22f);
+                    Box box = new Box(hit.pos()).expand(0.002);
+                    putBoxFaces(quads, matrix, box, color.r, color.g, color.b, color.a);
+                }
+                BuiltBuffer builtQuads = quads.endNullable();
+                if (builtQuads != null) {
+                    BufferRenderer.drawWithGlobalProgram(builtQuads);
+                }
+            }
+
+            // 2. Block edges, center pips, and entity/raid outlines
+            RenderSystem.lineWidth(1.5f);
+            BufferBuilder lines = tessellator.begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
+            if (!serverSenseActive) {
+                for (BlockHit hit : snapshot.blocks()) {
+                    Rgba color = blockColor(hit.kind(), 0.85f);
+                    Box box = new Box(hit.pos()).expand(0.002);
+                    putBoxEdges(lines, matrix, box, color.r, color.g, color.b, color.a);
+
+                    double cx = hit.pos().getX() + 0.5;
+                    double cy = hit.pos().getY() + 0.5;
+                    double cz = hit.pos().getZ() + 0.5;
+                    Box pip = new Box(
+                            cx - CENTER_PIP_HALF_EXTENT, cy - CENTER_PIP_HALF_EXTENT, cz - CENTER_PIP_HALF_EXTENT,
+                            cx + CENTER_PIP_HALF_EXTENT, cy + CENTER_PIP_HALF_EXTENT, cz + CENTER_PIP_HALF_EXTENT
+                    );
+                    putBoxEdges(lines, matrix, pip, color.r, color.g, color.b, 1.0f);
+                }
+            }
+
+            for (EntityHit hit : snapshot.entities()) {
+                Entity e = hit.entity();
+                double lerpX = MathHelper.lerp(tickDelta, e.prevX, e.getX());
+                double lerpY = MathHelper.lerp(tickDelta, e.prevY, e.getY());
+                double lerpZ = MathHelper.lerp(tickDelta, e.prevZ, e.getZ());
+                Box base = e.getBoundingBox()
+                        .offset(lerpX - e.getX(), lerpY - e.getY(), lerpZ - e.getZ())
+                        .expand(0.08);
+
+                Rgba color = hit.isRaider()
+                        ? new Rgba(1.0f, 0.22f, 0.22f, 0.95f * pulse)
+                        : hit.isSelected()
+                                ? new Rgba(0.25f, 0.95f, 1.0f, 0.9f)
+                                : new Rgba(0.95f, 0.82f, 0.35f, 0.7f);
+                putBoxEdges(lines, matrix, base, color.r, color.g, color.b, color.a);
+            }
+            BuiltBuffer builtLines = lines.endNullable();
+            if (builtLines != null) {
+                BufferRenderer.drawWithGlobalProgram(builtLines);
+            }
+
+            matrices.pop();
+        } finally {
+            RenderSystem.enableCull();
+            RenderSystem.depthMask(true);
+            RenderSystem.enableDepthTest();
+            RenderSystem.disableBlend();
         }
-        BuiltBuffer builtQuads = quads.endNullable();
-        if (builtQuads != null) {
-            BufferRenderer.drawWithGlobalProgram(builtQuads);
-        }
-
-        // 2. Block edges + entity/raid outlines
-        RenderSystem.lineWidth(1.5f);
-        BufferBuilder lines = tessellator.begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
-        for (BlockHit hit : snapshot.blocks()) {
-            Rgba color = blockColor(hit.kind(), 0.85f);
-            Box box = new Box(hit.pos()).expand(0.002);
-            putBoxEdges(lines, matrix, box, color.r, color.g, color.b, color.a);
-        }
-
-        for (EntityHit hit : snapshot.entities()) {
-            Entity e = hit.entity();
-            double lerpX = MathHelper.lerp(tickDelta, e.prevX, e.getX());
-            double lerpY = MathHelper.lerp(tickDelta, e.prevY, e.getY());
-            double lerpZ = MathHelper.lerp(tickDelta, e.prevZ, e.getZ());
-            Box base = e.getBoundingBox()
-                    .offset(lerpX - e.getX(), lerpY - e.getY(), lerpZ - e.getZ())
-                    .expand(0.08);
-
-            Rgba color = hit.isRaider()
-                    ? new Rgba(1.0f, 0.22f, 0.22f, 0.95f * pulse)
-                    : hit.isSelected()
-                            ? new Rgba(0.25f, 0.95f, 1.0f, 0.9f)
-                            : new Rgba(0.95f, 0.82f, 0.35f, 0.7f);
-            putBoxEdges(lines, matrix, base, color.r, color.g, color.b, color.a);
-        }
-        BuiltBuffer builtLines = lines.endNullable();
-        if (builtLines != null) {
-            BufferRenderer.drawWithGlobalProgram(builtLines);
-        }
-
-        matrices.pop();
-
-        RenderSystem.enableCull();
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
-        RenderSystem.disableBlend();
     }
 
     private record Rgba(float r, float g, float b, float a) {}

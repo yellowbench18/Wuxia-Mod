@@ -21,17 +21,21 @@ import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.render.BufferBuilder;
+import net.minecraft.client.render.BufferRenderer;
+import net.minecraft.client.render.BuiltBuffer;
 import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.WorldRenderer;
+import net.minecraft.client.render.GameRenderer;
+import net.minecraft.client.render.Tessellator;
+import net.minecraft.client.render.VertexFormat;
+import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
+import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 
 public class WuxiaClient implements ClientModInitializer {
@@ -56,6 +60,10 @@ public class WuxiaClient implements ClientModInitializer {
         return senseTicksRemaining > 0 && senseFullbright;
     }
 
+    public static boolean hasActiveServerSense() {
+        return senseTicksRemaining > 0 && !senseEntries.isEmpty();
+    }
+
     public static DivineSenseFilter senseFilter() {
         return SENSE_FILTER;
     }
@@ -68,6 +76,14 @@ public class WuxiaClient implements ClientModInitializer {
         int clamped = Math.max(0, Math.min(CultivationRealm.values().length - 1, ordinal));
         clientRealmOrdinal = clamped;
         BareHandMining.ClientRealmCache.setRealmOrdinal(clamped);
+    }
+
+    public static void setCustomSenseQuery(String query) {
+        currentFilterQuery = query == null ? "" : query.trim();
+        currentFilterMode = currentFilterQuery.isEmpty()
+                ? CultivationActionPayload.FILTER_ALL_ORES
+                : CultivationActionPayload.FILTER_QUERY;
+        SENSE_FILTER.setSearchQuery(currentFilterQuery);
     }
 
     @Override
@@ -107,9 +123,7 @@ public class WuxiaClient implements ClientModInitializer {
                 dispatcher.register(ClientCommandManager.literal("sense")
                         .then(ClientCommandManager.argument("query", StringArgumentType.greedyString())
                                 .executes(ctx -> {
-                                    currentFilterQuery = StringArgumentType.getString(ctx, "query").trim();
-                                    currentFilterMode = CultivationActionPayload.FILTER_QUERY;
-                                    SENSE_FILTER.setSearchQuery(currentFilterQuery);
+                                    setCustomSenseQuery(StringArgumentType.getString(ctx, "query"));
                                     ctx.getSource().sendFeedback(Text.literal(
                                             "Divine Sense filter set to Custom Query: \"" + currentFilterQuery + "\"")
                                             .formatted(Formatting.LIGHT_PURPLE));
@@ -149,10 +163,7 @@ public class WuxiaClient implements ClientModInitializer {
                 ClientPlayNetworking.send(new CultivationActionPayload(CultivationActionPayload.ACTION_SHOW_INFO));
             }
             while (senseFilterKey.wasPressed()) {
-                currentFilterMode = (currentFilterMode + 1) % 4;
-                syncFilterModeToLocalFilter();
-                c.player.sendMessage(Text.literal("Divine Sense Mode: " + getFilterLabel())
-                        .formatted(Formatting.GOLD), true);
+                c.setScreen(new DivineSenseScreen(c.currentScreen, SENSE_FILTER));
             }
             while (divineSenseKey.wasPressed()) {
                 ClientPlayNetworking.send(new CultivationActionPayload(
@@ -212,69 +223,104 @@ public class WuxiaClient implements ClientModInitializer {
         };
     }
 
-    private static void syncFilterModeToLocalFilter() {
-        SENSE_FILTER.setSearchQuery(currentFilterQuery);
-        switch (currentFilterMode) {
-            case CultivationActionPayload.FILTER_VALUABLES -> {
-                SENSE_FILTER.setHighlightOrePreset(true);
-                SENSE_FILTER.setHighlightChestsAndSpawners(true);
-            }
-            case CultivationActionPayload.FILTER_CONTAINERS -> {
-                SENSE_FILTER.setHighlightOrePreset(false);
-                SENSE_FILTER.setHighlightChestsAndSpawners(true);
-            }
-            default -> {
-                SENSE_FILTER.setHighlightOrePreset(true);
-                SENSE_FILTER.setHighlightChestsAndSpawners(false);
-            }
-        }
-    }
-
     private static void renderDivineSenseOutlines(WorldRenderContext context) {
         if (senseTicksRemaining <= 0 || senseEntries.isEmpty()) return;
 
         MatrixStack matrices = context.matrixStack();
-        VertexConsumerProvider consumers = context.consumers();
         Camera camera = context.camera();
-        if (matrices == null || consumers == null || camera == null) return;
+        if (matrices == null || camera == null) return;
 
         Vec3d camPos = camera.getPos();
 
         RenderSystem.disableDepthTest();
+        RenderSystem.depthMask(false);
         RenderSystem.disableCull();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
+        RenderSystem.setShader(GameRenderer::getPositionColorProgram);
 
-        VertexConsumer buffer = consumers.getBuffer(RenderLayer.getLines());
-
-        matrices.push();
-        matrices.translate(-camPos.x, -camPos.y, -camPos.z);
-
-        for (DivineSenseResultPayload.Entry entry : senseEntries) {
-            BlockPos pos = entry.pos();
-            int rgb = entry.colorRgb();
-            float r = ((rgb >> 16) & 0xFF) / 255f;
-            float g = ((rgb >> 8) & 0xFF) / 255f;
-            float b = (rgb & 0xFF) / 255f;
-
-            // Slight inset (0.01) avoids z-fighting on exposed block edges
-            WorldRenderer.drawBox(
-                    matrices, buffer,
-                    pos.getX() + 0.01, pos.getY() + 0.01, pos.getZ() + 0.01,
-                    pos.getX() + 0.99, pos.getY() + 0.99, pos.getZ() + 0.99,
-                    r, g, b, 0.95f
+        try {
+            Tessellator tessellator = Tessellator.getInstance();
+            BufferBuilder buffer = tessellator.begin(
+                    VertexFormat.DrawMode.DEBUG_LINES,
+                    VertexFormats.POSITION_COLOR
             );
+
+            matrices.push();
+            matrices.translate(-camPos.x, -camPos.y, -camPos.z);
+            Matrix4f model = matrices.peek().getPositionMatrix();
+
+            for (DivineSenseResultPayload.Entry entry : senseEntries) {
+                BlockPos pos = entry.pos();
+                int rgb = entry.colorRgb();
+                float r = ((rgb >> 16) & 0xFF) / 255f;
+                float g = ((rgb >> 8) & 0xFF) / 255f;
+                float b = (rgb & 0xFF) / 255f;
+
+                // Slight inset (0.01) avoids z-fighting on exposed block edges
+                emitWireBox(
+                        buffer, model,
+                        pos.getX() + 0.01, pos.getY() + 0.01, pos.getZ() + 0.01,
+                        pos.getX() + 0.99, pos.getY() + 0.99, pos.getZ() + 0.99,
+                        r, g, b, 0.95f
+                );
+
+                // Center pip makes buried single blocks easier to spot through dense stone
+                double cx = pos.getX() + 0.5;
+                double cy = pos.getY() + 0.5;
+                double cz = pos.getZ() + 0.5;
+                double s = 0.14;
+                emitWireBox(
+                        buffer, model,
+                        cx - s, cy - s, cz - s,
+                        cx + s, cy + s, cz + s,
+                        r, g, b, 1.0f
+                );
+            }
+
+            matrices.pop();
+
+            BuiltBuffer built = buffer.endNullable();
+            if (built != null) {
+                BufferRenderer.drawWithGlobalProgram(built);
+            }
+        } finally {
+            RenderSystem.depthMask(true);
+            RenderSystem.enableDepthTest();
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
         }
+    }
 
-        matrices.pop();
+    private static void emitWireBox(
+            BufferBuilder buf,
+            Matrix4f m,
+            double x0, double y0, double z0,
+            double x1, double y1, double z1,
+            float r, float g, float b, float a) {
+        line(buf, m, x0, y0, z0, x1, y0, z0, r, g, b, a);
+        line(buf, m, x1, y0, z0, x1, y0, z1, r, g, b, a);
+        line(buf, m, x1, y0, z1, x0, y0, z1, r, g, b, a);
+        line(buf, m, x0, y0, z1, x0, y0, z0, r, g, b, a);
 
-        // Flush lines immediately while depth test is still disabled
-        if (consumers instanceof VertexConsumerProvider.Immediate immediate) {
-            immediate.draw(RenderLayer.getLines());
-        }
+        line(buf, m, x0, y1, z0, x1, y1, z0, r, g, b, a);
+        line(buf, m, x1, y1, z0, x1, y1, z1, r, g, b, a);
+        line(buf, m, x1, y1, z1, x0, y1, z1, r, g, b, a);
+        line(buf, m, x0, y1, z1, x0, y1, z0, r, g, b, a);
 
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+        line(buf, m, x0, y0, z0, x0, y1, z0, r, g, b, a);
+        line(buf, m, x1, y0, z0, x1, y1, z0, r, g, b, a);
+        line(buf, m, x1, y0, z1, x1, y1, z1, r, g, b, a);
+        line(buf, m, x0, y0, z1, x0, y1, z1, r, g, b, a);
+    }
+
+    private static void line(
+            BufferBuilder buf,
+            Matrix4f m,
+            double x0, double y0, double z0,
+            double x1, double y1, double z1,
+            float r, float g, float b, float a) {
+        buf.vertex(m, (float) x0, (float) y0, (float) z0).color(r, g, b, a);
+        buf.vertex(m, (float) x1, (float) y1, (float) z1).color(r, g, b, a);
     }
 }
