@@ -176,12 +176,12 @@ public final class CultivationManager {
                 stateChanged = true;
                 if (s.minorStage < MinorStageHelper.MAX_STAGE) {
                     p.sendMessage(Text.literal(
-                            "Stage " + s.minorStage + " peak reached! Press [V] to advance to Stage " + (s.minorStage + 1) + ".")
+                            "Stage " + s.minorStage + " peak reached! Fill Qi and press [V] to advance to Stage " + (s.minorStage + 1) + ".")
                             .formatted(Formatting.AQUA), true);
                 } else if (s.realm.next() != s.realm) {
                     s.breakthroughReady = true;
                     p.sendMessage(Text.literal(
-                            "Stage 9 peak reached! Press [V] for Orthodox Breakthrough (with catalyst) or Reckless Gamble.")
+                            "Stage 9 peak reached! Fill Qi and press [V] for Orthodox Breakthrough (with catalyst) or Reckless Gamble.")
                             .formatted(Formatting.GOLD), true);
                 }
             }
@@ -234,9 +234,14 @@ public final class CultivationManager {
             p.sendMessage(Text.literal("Already at peak realm and stage.").formatted(Formatting.YELLOW), true);
             return;
         }
-        if (s.progress < s.realm.requiredProgress) {
-            p.sendMessage(Text.literal("Incomplete Stage " + s.minorStage + ": " + s.progress + "/" + s.realm.requiredProgress)
-                    .formatted(Formatting.RED), true);
+        if (!MinorStageHelper.canBreakthrough(s.progress, s.qi, s.realm.maxQi)) {
+            if (s.progress < s.realm.requiredProgress) {
+                p.sendMessage(Text.literal("Incomplete Stage " + s.minorStage + ": " + s.progress + "/" + s.realm.requiredProgress)
+                        .formatted(Formatting.RED), true);
+            } else {
+                p.sendMessage(Text.literal(String.format("Qi must be full for breakthrough: %.0f/%.0f", s.qi, s.realm.maxQi))
+                        .formatted(Formatting.RED), true);
+            }
             return;
         }
 
